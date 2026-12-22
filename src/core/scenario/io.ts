@@ -50,9 +50,13 @@ export function parseScenario(json: unknown): Scenario {
       flow: Math.min(6000, Math.max(0, Number(s.traffic?.flow) || 0)),
       driver: String(s.traffic?.driver ?? "normative"),
       maxVehicles: Math.min(200, Math.max(1, Number(s.traffic?.maxVehicles) || 80)),
+      supervised: s.traffic?.supervised === false ? false : undefined,
     },
     weather: s.weather && s.weather in WEATHER ? s.weather : "dry",
     seed: normalizeSeed(s.seed),
+    detectors: Array.isArray(s.detectors) ? s.detectors.slice(0, 40).flatMap((d, i) =>
+      typeof d?.edgeId === "string" && Number.isFinite(d.s)
+        ? [{ id: String(d.id ?? `a${i + 1}`), name: String(d.name ?? `Aforo ${i + 1}`), edgeId: d.edgeId, s: d.s }] : []) : undefined,
     view: s.view && isLngLat(s.view.center) ? s.view : undefined,
   };
 }

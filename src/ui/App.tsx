@@ -8,6 +8,7 @@ import { ComparePanel } from "./ComparePanel";
 import { Button, IconButton } from "./controls";
 import { LuDownload, LuX } from "./icons";
 import { LogPanel } from "./LogPanel";
+import { MetricsPanel } from "./MetricsPanel";
 import { ModelsPanel } from "./ModelsPanel";
 import { Playback } from "./Playback";
 import { ScenarioPanel } from "./ScenarioPanel";
@@ -16,9 +17,10 @@ import { VehicleInspector } from "./VehicleInspector";
 import "./styles.css";
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: "scenario", label: "Escenario" }, { id: "models", label: "Modelos" }, { id: "compare", label: "Comparar" }, { id: "log", label: "Registro" },
+  { id: "scenario", label: "Escenario" }, { id: "models", label: "Modelos" }, { id: "metrics", label: "Métricas" },
+  { id: "compare", label: "Comparar" }, { id: "log", label: "Registro" },
 ];
-const PANELS = { scenario: ScenarioPanel, models: ModelsPanel, compare: ComparePanel, log: LogPanel };
+const PANELS = { scenario: ScenarioPanel, models: ModelsPanel, metrics: MetricsPanel, compare: ComparePanel, log: LogPanel };
 
 export function App() {
   const { tab, setTab, selection, tool, setTool, busy, notice, init, openArea } = useApp();
@@ -76,6 +78,12 @@ export function App() {
         {!busy && tool.kind === "add-vehicle" && (
           <p className="bubble" role="status">
             {tool.origin ? "Ahora haz clic en la llegada" : "Haz clic en la calle de salida"}
+            <Button tone="quiet" onClick={() => setTool({ kind: "select" })}>Cancelar</Button>
+          </p>
+        )}
+        {!busy && tool.kind === "add-detector" && (
+          <p className="bubble" role="status">
+            Haz clic en la calle que quieras aforar
             <Button tone="quiet" onClick={() => setTool({ kind: "select" })}>Cancelar</Button>
           </p>
         )}

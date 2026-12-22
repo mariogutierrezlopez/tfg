@@ -16,6 +16,18 @@ Qué se decidió, por qué y qué alternativas había. Los supuestos (lo que no 
 
 Va aparte del modelo de conducción y puede corregir cualquier orden. Así se puede probar un modelo poco fiable y medir cuántas veces hubo que rescatarlo. `tests/supervisor.test.ts` lo comprueba con un modelo que acelera siempre: sin supervisor choca, con él no.
 
+## Métricas
+
+**Definiciones.** Velocidad media espacial (distancia total entre tiempo total), que no se sesga hacia los rápidos como la media de velocidades puntuales. Retraso: tiempo de viaje menos el que costaría recorrer lo mismo a la velocidad aconsejada en cada punto, igual que `timeLoss` en SUMO. Se da por viaje completado y por kilómetro. El segundo incluye a quien no ha llegado, porque con atasco los viajes que terminan son los afortunados.
+
+**Conflictos.** Dos vehículos que chocarían en menos de 1,5 s si mantuvieran su velocidad (umbral habitual de SSAM, de la FHWA). Se mide contra el de delante y también proyectando las trayectorias en los cruces. Cada pareja cuenta una vez hasta pasar 2 s sin conflicto. Un choque es demasiado raro para comparar modelos con pocas tandas; un conflicto, no.
+
+**Bloqueos a la vista.** El simulador retira vehículos para deshacer un bloqueo y descarta entradas si no caben. Esconderlo haría parecer fluida una red colapsada, así que se muestran los bloqueados, los retirados y los que no pudieron entrar.
+
+**Comparación por lotes.** Todos los modelos ven las mismas semillas, con lo que las diferencias se deben al modelo y no al tráfico. Se descarta un minuto inicial. Se da la desviación típica muestral. Las tandas se reparten entre Web Workers y el resultado no depende del reparto.
+
+**Qué enseñó.** La primera comparación dio 347 ayudas del supervisor para «Prudente», frente a 21 del normativo. El perfil de velocidad en curva supone una frenada que ese estilo no se permitía. Se corrigió el estilo y quedó una prueba.
+
 ## Configuración
 
 No hay claves: OpenStreetMap, Overpass, Photon y OpenFreeMap son públicos. Las URL se pueden cambiar con variables `VITE_*` (ver `.env.example`). Esas variables acaban en el navegador, así que nunca deben contener secretos.

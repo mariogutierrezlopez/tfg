@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { BenchmarkResult } from "../core/analysis/benchmark";
 import { download } from "../data/download";
 import { useApp } from "../state/store";
-import { Button, Field, Slider } from "./controls";
+import { BatchPanel } from "./BatchPanel";
+import { Button, Field, Segmented, Slider } from "./controls";
 import { decimal } from "./format";
 import { LuDownload } from "./icons";
 
@@ -11,6 +12,22 @@ const COLUMNS: (keyof BenchmarkResult)[] = [
 ];
 
 export function ComparePanel() {
+  const [mode, setMode] = useState<"traffic" | "vehicle">("traffic");
+  return (
+    <>
+      <section>
+        <h2>Comparar modelos</h2>
+        <Segmented
+          label="Qué se compara" value={mode} onChange={setMode}
+          options={[{ value: "traffic", label: "Todo el tráfico" }, { value: "vehicle", label: "Un vehículo" }]}
+        />
+      </section>
+      {mode === "traffic" ? <BatchPanel /> : <VehicleCompare />}
+    </>
+  );
+}
+
+function VehicleCompare() {
   const { scenario, drivers, benchmark, selection, compare, cancelCompare, setTab } = useApp();
   const [chosen, setChosen] = useState<string[]>(["normative", "highway-env"]);
   const [runs, setRuns] = useState(3);
@@ -22,7 +39,6 @@ export function ComparePanel() {
   if (!vehicle) {
     return (
       <section>
-        <h2>Comparar modelos</h2>
         <p className="hint">La comparación repite el mismo viaje con distintos modelos. Añade antes un vehículo de prueba.</p>
         <Button onClick={() => setTab("scenario")}>Ir a Escenario</Button>
       </section>
@@ -33,7 +49,6 @@ export function ComparePanel() {
   return (
     <>
       <section>
-        <h2>Comparar modelos</h2>
         <p className="hint">Repite el viaje de un vehículo con cada modelo, en las mismas condiciones de tráfico.</p>
         <Field label="Vehículo" hint={vehicle.supervised ? "Con supervisor de seguridad." : "Sin supervisor: el modelo puede cometer infracciones."}>
           {(id) => (

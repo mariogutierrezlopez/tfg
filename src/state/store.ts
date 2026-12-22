@@ -10,14 +10,17 @@ import type { ControlKind, RoadNetwork, SignalTiming } from "../core/network/typ
 import { VEHICLE_COLORS } from "../core/scenario/io";
 import type { Scenario, VehicleSpec } from "../core/scenario/types";
 import { forgetModel, importModels, restoreModels } from "../data/models";
+import { runBatch as runBatchJobs } from "../data/batch";
+import type { BatchRun, BatchSettings } from "../core/analysis/batch";
+import { detectorAt } from "../core/simulation/monitor";
 import type { Bbox } from "../data/overpass";
 import { loadGallery, loadScenario, resolveNetwork, scenarioFromArea, scenarioFromFile, type GalleryItem } from "../data/scenarios";
 import { storage } from "../data/storage";
 import { engine } from "./engine";
 
-export type Tab = "scenario" | "models" | "compare" | "log";
+export type Tab = "scenario" | "models" | "metrics" | "compare" | "log";
 export type Selection = { kind: "vehicle"; id: string } | { kind: "approach"; edgeId: string } | null;
-export type Tool = { kind: "select" } | { kind: "add-vehicle"; origin: LngLat | null };
+export type Tool = { kind: "select" } | { kind: "add-vehicle"; origin: LngLat | null } | { kind: "add-detector" };
 
 export interface Benchmark {
   running: boolean;
@@ -26,6 +29,17 @@ export interface Benchmark {
   vehicleId: string | null;
   vehicleName: string;
   runs: number;
+}
+
+/** Comparación de modelos sobre todo el tráfico. */
+export interface Batch {
+  running: boolean;
+  progress: number;
+  runs: BatchRun[];
+  settings: BatchSettings | null;
+  /** Con qué se midió, por si el escenario cambia después. */
+  scenario: { name: string; flow: number; weather: string; seed: number } | null;
+  names: Record<string, string>;
 }
 
 export interface AppState {
@@ -45,6 +59,7 @@ export interface AppState {
   /** Cambia unas pocas veces por segundo para refrescar los datos en vivo. */
   tick: number;
   benchmark: Benchmark;
+  batch: Batch;
 
   init(): Promise<void>;
   openScenario(id: string): Promise<void>;
@@ -55,6 +70,7 @@ export interface AppState {
   setControl(edgeIds: string[], kind: ControlKind | null): void;
   setTiming(controllerId: string, patch: Partial<SignalTiming>): void;
   addVehicle(origin: LngLat, destination: LngLat): void;
+  addDetector(position: LngLat): void;
   updateVehicle(id: string, patch: Partial<VehicleSpec>): void;
   removeVehicle(id: string): void;
   select(selection: Selection): void;
@@ -68,6 +84,7 @@ export interface AppState {
   importModelFiles(files: File[]): Promise<void>;
   removeModel(id: string): void;
   compare(vehicleId: string, drivers: string[], runs: number): Promise<void>;
+  runBatch(drivers: string[], runs: number, settings: BatchSettings): Promise<void>;
   cancelCompare(): void;
   notify(text: string, tone?: "info" | "error"): void;
 }
@@ -75,6 +92,7 @@ export interface AppState {
 export const registry = new DriverRegistry();
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NO_BENCHMARK: Benchmark = { running: false, progress: 0, results: [], vehicleId: null, vehicleName: "", runs: 0 };
+const NO_BATCH: Batch = { running: false, progress: 0, runs: [], settings: null, scenario: null, names: {} };
 const DEFAULT_SCENARIO = "goya";
 
 export const useApp = create<AppState>((set, get) => {
@@ -116,7 +134,7 @@ export const useApp = create<AppState>((set, get) => {
       abort?.abort();
       set({
         scenario, network, selection: null, tool: { kind: "select" }, playing: false, follow: false,
-        benchmark: NO_BENCHMARK, tab: "scenario",
+        benchmark: NO_BENCHMARK, batch: NO_BATCH, tab: "scenario",
       });
       restart();
       save();
@@ -137,7 +155,7 @@ export const useApp = create<AppState>((set, get) => {
   return {
     scenario: null, network: null, gallery: [], drivers: registry.list(), busy: "Abriendo el simulador", notice: null,
     tab: "scenario", selection: null, tool: { kind: "select" }, follow: false, playing: false, speed: 1, tick: 0,
-    benchmark: NO_BENCHMARK,
+    benchmark: NO_BENCHMARK, batch: NO_BATCH,
 
     async init() {
       let last = 0;
@@ -203,6 +221,18 @@ export const useApp = create<AppState>((set, get) => {
       };
       apply({ ...scenario, vehicles: [...scenario.vehicles, vehicle] });
       set({ tool: { kind: "select" }, selection: { kind: "vehicle", id: vehicle.id } });
+    },
+
+    addDetector(position) {
+      const { scenario, network } = get();
+      if (!scenario || !network) return;
+      const detectors = scenario.detectors ?? [];
+      let n = detectors.length + 1;
+      while (detectors.some((d) => d.id === `a${n}`)) n++;
+      const detector = detectorAt(network, position, `a${n}`);
+      if (!detector) return;
+      apply({ ...scenario, detectors: [...detectors, detector] });
+      set({ tool: { kind: "select" }, tab: "metrics" });
     },
 
     updateVehicle(id, patch) {
@@ -284,6 +314,32 @@ export const useApp = create<AppState>((set, get) => {
         set({ benchmark: { ...base, running: false, progress: 1, results } });
       } catch (e) {
         if (abort === controller) set({ benchmark: NO_BENCHMARK });
+        if (!controller.signal.aborted) get().notify(message(e), "error");
+      }
+    },
+
+    async runBatch(drivers, runs, settings) {
+      const { scenario } = get();
+      if (!scenario || !extract) return;
+      get().setPlaying(false);
+      abort?.abort();
+      const controller = (abort = new AbortController());
+      const base: Batch = {
+        ...NO_BATCH, settings, names: Object.fromEntries(get().drivers.map((d) => [d.id, d.name])),
+        scenario: { name: scenario.name, flow: scenario.traffic.flow, weather: scenario.weather, seed: scenario.seed },
+      };
+      set({ batch: { ...base, running: true } });
+      try {
+        const jobs = drivers.flatMap((driver) => Array.from({ length: runs }, (_, i) => ({ driver, seed: scenario.seed + i })));
+        const results = await runBatchJobs(extract, scenario, jobs, settings, {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!controller.signal.aborted) set((s) => ({ batch: { ...s.batch, progress } }));
+          },
+        });
+        set({ batch: { ...base, progress: 1, runs: results } });
+      } catch (e) {
+        if (abort === controller) set({ batch: NO_BATCH });
         if (!controller.signal.aborted) get().notify(message(e), "error");
       }
     },

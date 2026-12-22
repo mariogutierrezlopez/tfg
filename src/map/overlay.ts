@@ -4,6 +4,7 @@ import { routeBetween } from "../core/network/routing";
 import { signalAt, type SignalState } from "../core/network/signals";
 import type { Edge, RoadNetwork } from "../core/network/types";
 import type { VehicleSpec } from "../core/scenario/types";
+import type { Detector } from "../core/simulation/monitor";
 import type { SimVehicle } from "../core/simulation/vehicle";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
@@ -85,6 +86,7 @@ export class Overlay {
 
     if (selection?.kind === "vehicle") this.drawRoute(v, network, selection.id);
     if (v.zoom > SIGN_ZOOM - 1.2) this.drawControls(v, network, selection?.kind === "approach" ? selection.edgeId : null);
+    this.drawDetectors(v, network, scenario.detectors ?? []);
     for (const vehicle of world.vehicles) {
       this.drawVehicle(v, vehicle, selection?.kind === "vehicle" && selection.id === vehicle.id);
     }
@@ -127,6 +129,25 @@ export class Overlay {
       if (!live) this.pin(toScreen(v, net.projection.toLocal(spec.origin)), "A");
       this.pin(toScreen(v, net.projection.toLocal(spec.destination)), "B");
     }
+  }
+
+  /** Los aforos: una línea a trazos que cruza la calzada. */
+  private drawDetectors(v: View, net: RoadNetwork, detectors: readonly Detector[]) {
+    const { ctx } = this;
+    this.local(v);
+    ctx.strokeStyle = "#7c3aed";
+    ctx.lineWidth = Math.max(0.5, 3 / v.scale);
+    ctx.setLineDash([Math.max(0.8, 4 / v.scale), Math.max(0.4, 2 / v.scale)]);
+    ctx.beginPath();
+    for (const d of detectors) {
+      const lanes = net.edges.get(d.edgeId)?.lanes;
+      if (!lanes) continue;
+      const [right, left] = [lanes[0], lanes[lanes.length - 1]].map((l) => ({ ...l.path.at(d.s), half: l.width / 2 }));
+      ctx.moveTo(right.x + Math.sin(right.heading) * right.half, right.y - Math.cos(right.heading) * right.half);
+      ctx.lineTo(left.x - Math.sin(left.heading) * left.half, left.y + Math.cos(left.heading) * left.half);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   /** Ruta de un vehículo que aún no ha salido. */

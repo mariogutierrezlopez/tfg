@@ -1,6 +1,7 @@
 import type { LngLat } from "../geometry/vector";
 import type { NetworkOverrides } from "../network/types";
 import type { OsmExtract } from "../network/osm";
+import type { Detector } from "../simulation/monitor";
 import type { VehicleTypeId, Weather } from "../vehicle/types";
 
 export interface VehicleSpec {
@@ -25,6 +26,8 @@ export interface TrafficSpec {
   flow: number;
   driver: string;
   maxVehicles: number;
+  /** Si es false, el tráfico conduce sin supervisor. Por defecto, true. */
+  supervised?: boolean;
 }
 
 export interface Scenario {
@@ -39,6 +42,8 @@ export interface Scenario {
   traffic: TrafficSpec;
   weather: Weather;
   seed: number;
+  /** Puntos de aforo puestos en el mapa. */
+  detectors?: Detector[];
   /** Encuadre inicial del mapa. */
   view?: { center: LngLat; zoom: number };
 }

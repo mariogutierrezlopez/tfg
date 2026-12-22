@@ -35,7 +35,8 @@ export class NormativeDriver implements Driver {
       headway, minGap, accel: vehicle.comfortAccel * vigour, brake: vehicle.comfortBrake * vigour,
     };
     const target = Math.min(desiredSpeed, o.recommendedSpeed);
-    let acceleration = idm(o.speed, target, params);
+    // La velocidad aconsejada cuenta con la frenada cómoda: un estilo más suave no podría seguirla.
+    let acceleration = idm(o.speed, target, { ...params, brake: Math.max(params.brake, vehicle.comfortBrake) });
     let reason = target < o.speedLimit * 0.8 && o.speed > target * 0.8 ? "Modera por la curva" : "Circulación libre";
 
     if (o.leader) {

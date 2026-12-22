@@ -10,6 +10,7 @@ import type { Scenario, VehicleSpec } from "../scenario/types";
 import { stepBody } from "../vehicle/dynamics";
 import { VEHICLES, WEATHER, type VehicleTypeId } from "../vehicle/types";
 import { isInfraction, type EventKind, type SimEvent } from "./metrics";
+import { TrafficMonitor } from "./monitor";
 import { horizonFor, mapApproaches, perceive } from "./perception";
 import { supervise } from "./supervisor";
 import { overlaps, SimVehicle } from "./vehicle";
@@ -41,6 +42,9 @@ export class World {
   /** Vehículos cuya ruta no existe en la red cargada. */
   readonly unroutable: string[] = [];
 
+  /** Métricas de todo el tráfico. */
+  readonly monitor: TrafficMonitor;
+
   private pending: VehicleSpec[];
   private readonly random: Random;
   private readonly flowSources: { entries: Edge[]; exits: Edge[] };
@@ -53,6 +57,7 @@ export class World {
     readonly scenario: Scenario,
     private readonly drivers: DriverRegistry,
   ) {
+    this.monitor = new TrafficMonitor(scenario.detectors);
     this.random = new Random(scenario.seed);
     this.pending = [...scenario.vehicles].sort((a, b) => a.departAt - b.departAt);
     this.flowSources = boundaryEdges(network);
@@ -106,6 +111,7 @@ export class World {
       if (v.arrived && !v.isTraffic) this.report("arrived", v, `En ${Math.round(v.stats.time)} s`);
       if (!v.arrived && !cleared && !stuck) return true;
       removed.push(v);
+      this.monitor.leave(v);
       if (!v.isTraffic) this.finished.push(v);
       return false;
     });
@@ -113,6 +119,7 @@ export class World {
     this.spawnDue();
     this.spawnTraffic();
     this.observe();
+    this.monitor.update(this.vehicles, this.time, DECISION_DT);
     return { time: this.time, removed };
   }
 
@@ -169,7 +176,10 @@ export class World {
       ({ acceleration } = safe);
       lane = safe.laneChange;
       v.intervention = safe.intervened;
-      if (safe.intervened && !helped) v.stats.interventions++;
+      if (safe.cause && !helped) {
+        v.stats.interventions++;
+        this.monitor.intervention(safe.cause);
+      }
     }
     v.command = acceleration;
     this.tryLaneChange(v, lane);
@@ -316,6 +326,7 @@ export class World {
         if (!a.sharesRoadWith(b)) continue;
         if (this.crashes.has(key) || !overlaps(a.corners(-0.05), b.corners(-0.05))) continue;
         this.crashes.add(key);
+        this.monitor.collisions++;
         for (const [v, other] of [[a, b], [b, a]]) {
           if (v.crashedAt < 0) v.crashedAt = this.time;
           this.report("collision", v, `Con ${other.name} a ${Math.round(v.speed * 3.6)} km/h`, other.id);
@@ -325,7 +336,12 @@ export class World {
   }
 
   private report(kind: EventKind, v: SimVehicle, detail: string, otherId?: string) {
-    if (isInfraction(kind)) v.stats.infractions++;
+    if (isInfraction(kind)) {
+      v.stats.infractions++;
+      // Un choque lo registran los dos implicados; en el total cuenta una vez.
+      if (kind !== "collision") this.monitor.infractions++;
+    }
+    if (kind === "gridlock") this.monitor.gridlocks++;
     if (kind === "collision") v.stats.collisions++;
     this.events.push({
       time: this.time, kind, vehicleId: v.id, vehicleName: v.name, detail, otherId,
@@ -346,6 +362,7 @@ export class World {
       const v = this.createVehicle(spec, plan.route, plan.start.lane.index, s, plan.end.s, false);
       if (!this.hasRoom(v, 3)) return; // Espera a que se despeje el punto de salida.
       this.vehicles.push(v);
+      this.monitor.enter(v, true);
       this.pending.shift();
     }
   }
@@ -384,7 +401,11 @@ export class World {
   private spawnFlowVehicle(anywhere: boolean) {
     const { maxVehicles, driver } = this.scenario.traffic;
     const { entries, exits } = this.flowSources;
-    if (!exits.length || this.vehicles.length >= maxVehicles) return;
+    if (!exits.length) return;
+    if (this.vehicles.length >= maxVehicles) {
+      if (!anywhere) this.monitor.unserved++;
+      return;
+    }
     const candidates = anywhere
       ? [...this.network.edges.values()].filter((e) => e.length > 25 && !e.roundaboutId && !e.internal)
       : entries;
@@ -403,15 +424,20 @@ export class World {
       const color = TRAFFIC_COLORS[n % TRAFFIC_COLORS.length];
       const s = anywhere ? this.random.range(6, from.length - 12) : Math.min(6, from.length / 2);
       const v = this.createVehicle({
-        id: `t${n}`, name: `Tráfico ${n}`, type, driver: driver || DEFAULT_DRIVER, color, supervised: true,
+        id: `t${n}`, name: `Tráfico ${n}`, type, driver: driver || DEFAULT_DRIVER, color,
+        supervised: this.scenario.traffic.supervised !== false,
         origin: [0, 0], destination: [0, 0], departAt: this.time,
         initialSpeed: anywhere ? 0 : from.speedLimit * 0.7,
       }, route, lane, s, Infinity, true);
       if (!this.hasRoom(v, anywhere ? 3 : 8)) {
-        if (!anywhere) return;
+        if (!anywhere) {
+          this.monitor.unserved++;
+          return;
+        }
         continue;
       }
       this.vehicles.push(v);
+      this.monitor.enter(v, !anywhere);
       return;
     }
   }

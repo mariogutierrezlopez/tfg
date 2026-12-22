@@ -15,12 +15,12 @@ const reckless = () => {
 
 describe("supervisor de seguridad", () => {
   it("no toca una orden segura", () => {
-    expect(supervise(observation(), 1, 0, 0.1, GRIP)).toEqual({ acceleration: 1, laneChange: 0, intervened: false });
+    expect(supervise(observation(), 1, 0, 0.1, GRIP)).toEqual({ acceleration: 1, laneChange: 0, intervened: false, cause: null });
   });
 
   it("frena si el choque es inminente", () => {
     const r = supervise(observation({ leader: leader(8, 0) }), 2, 0, 0.1, GRIP);
-    expect(r.intervened).toBe(true);
+    expect(r).toMatchObject({ intervened: true, cause: "leader" });
     expect(r.acceleration).toBeLessThan(-5);
   });
 

@@ -75,7 +75,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
     map.on("move", () => moved.current(map));
     map.on("dragstart", () => useApp.getState().setFollow(false));
     map.on("mousemove", (e) => {
-      const adding = useApp.getState().tool.kind === "add-vehicle";
+      const adding = useApp.getState().tool.kind !== "select";
       overlay.hover = adding ? e.point : null;
       map.getCanvas().style.cursor = adding ? "crosshair" : overlay.pick(e.point) ? "pointer" : "";
     });
@@ -87,7 +87,8 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
       if (!network || !nearestLanes(network, network.projection.toLocal(point), 30).length) {
         return app.notify("Ahí no hay ninguna calle cargada. Haz clic sobre una calzada.", "error");
       }
-      if (app.tool.origin) app.addVehicle(app.tool.origin, point);
+      if (app.tool.kind === "add-detector") app.addDetector(point);
+      else if (app.tool.origin) app.addVehicle(app.tool.origin, point);
       else app.setTool({ kind: "add-vehicle", origin: point });
     });
 
