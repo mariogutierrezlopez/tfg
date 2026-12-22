@@ -25,3 +25,10 @@ dist-ssr
 
 # Ignorar configuración local
 .env
+
+# Generado con npm run build:headless
+python/tfg_sim/core.mjs
+__pycache__
+*.egg-info
+.venv
+.pytest_cache

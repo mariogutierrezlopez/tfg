@@ -1,0 +1,296 @@
+import { create } from "zustand";
+import { runBenchmark, type BenchmarkResult } from "../core/analysis/benchmark";
+import { DriverRegistry } from "../core/drivers/registry";
+import type { DriverDefinition } from "../core/drivers/types";
+import type { LngLat } from "../core/geometry/vector";
+import { buildNetwork } from "../core/network/build";
+import type { OsmExtract } from "../core/network/osm";
+import { routeBetween } from "../core/network/routing";
+import type { ControlKind, RoadNetwork, SignalTiming } from "../core/network/types";
+import { VEHICLE_COLORS } from "../core/scenario/io";
+import type { Scenario, VehicleSpec } from "../core/scenario/types";
+import { forgetModel, importModels, restoreModels } from "../data/models";
+import type { Bbox } from "../data/overpass";
+import { loadGallery, loadScenario, resolveNetwork, scenarioFromArea, scenarioFromFile, type GalleryItem } from "../data/scenarios";
+import { storage } from "../data/storage";
+import { engine } from "./engine";
+
+export type Tab = "scenario" | "models" | "compare" | "log";
+export type Selection = { kind: "vehicle"; id: string } | { kind: "approach"; edgeId: string } | null;
+export type Tool = { kind: "select" } | { kind: "add-vehicle"; origin: LngLat | null };
+
+export interface Benchmark {
+  running: boolean;
+  progress: number;
+  results: BenchmarkResult[];
+  vehicleId: string | null;
+  vehicleName: string;
+  runs: number;
+}
+
+export interface AppState {
+  scenario: Scenario | null;
+  network: RoadNetwork | null;
+  gallery: GalleryItem[];
+  drivers: DriverDefinition[];
+  /** Texto de la operación en curso, o null. */
+  busy: string | null;
+  notice: { text: string; tone: "info" | "error"; id: number } | null;
+  tab: Tab;
+  selection: Selection;
+  tool: Tool;
+  follow: boolean;
+  playing: boolean;
+  speed: number;
+  /** Cambia unas pocas veces por segundo para refrescar los datos en vivo. */
+  tick: number;
+  benchmark: Benchmark;
+
+  init(): Promise<void>;
+  openScenario(id: string): Promise<void>;
+  openFile(file: File): Promise<void>;
+  openArea(bbox: Bbox): Promise<void>;
+  /** Cambia el escenario y reinicia la simulación para que el cambio valga desde el principio. */
+  update(patch: Partial<Scenario>): void;
+  setControl(edgeIds: string[], kind: ControlKind | null): void;
+  setTiming(controllerId: string, patch: Partial<SignalTiming>): void;
+  addVehicle(origin: LngLat, destination: LngLat): void;
+  updateVehicle(id: string, patch: Partial<VehicleSpec>): void;
+  removeVehicle(id: string): void;
+  select(selection: Selection): void;
+  setTool(tool: Tool): void;
+  setTab(tab: Tab): void;
+  setFollow(follow: boolean): void;
+  setPlaying(playing: boolean): void;
+  setSpeed(speed: number): void;
+  reset(): void;
+  addModels(load: () => Promise<DriverDefinition[]>): Promise<void>;
+  importModelFiles(files: File[]): Promise<void>;
+  removeModel(id: string): void;
+  compare(vehicleId: string, drivers: string[], runs: number): Promise<void>;
+  cancelCompare(): void;
+  notify(text: string, tone?: "info" | "error"): void;
+}
+
+export const registry = new DriverRegistry();
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const NO_BENCHMARK: Benchmark = { running: false, progress: 0, results: [], vehicleId: null, vehicleName: "", runs: 0 };
+const DEFAULT_SCENARIO = "goya";
+
+export const useApp = create<AppState>((set, get) => {
+  let extract: OsmExtract | null = null;
+  let noticeId = 0;
+  let abort: AbortController | null = null;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const save = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => void storage.set("session", "scenario", get().scenario), 400);
+  };
+
+  const restart = () => {
+    const { scenario, network } = get();
+    if (!scenario || !network) return;
+    engine.load(network, scenario, registry);
+    set((s) => ({ tick: s.tick + 1 }));
+  };
+
+  /** Un cambio en el escenario invalida una comparación en marcha. */
+  const apply = (scenario: Scenario, rebuild = false) => {
+    abort?.abort();
+    const network = rebuild ? buildNetwork(extract!, scenario.overrides) : get().network;
+    set({ scenario, network });
+    restart();
+    save();
+  };
+
+  const open = async (label: string, load: () => Promise<Scenario>) => {
+    set({ busy: label });
+    try {
+      const scenario = await load();
+      const data = await resolveNetwork(scenario);
+      const network = buildNetwork(data, scenario.overrides);
+      if (!network.lanes.length) throw new Error("No hay calles para coches en esa zona.");
+      extract = data;
+      engine.playing = false;
+      abort?.abort();
+      set({
+        scenario, network, selection: null, tool: { kind: "select" }, playing: false, follow: false,
+        benchmark: NO_BENCHMARK, tab: "scenario",
+      });
+      restart();
+      save();
+      const missing = engine.world!.unroutable.length;
+      if (missing) get().notify(`${missing} vehículo(s) no tienen ruta posible en esta zona.`, "error");
+    } catch (e) {
+      get().notify(message(e), "error");
+    } finally {
+      set({ busy: null });
+    }
+  };
+
+  const register = (definitions: DriverDefinition[]) => {
+    definitions.forEach((d) => registry.add(d));
+    set({ drivers: registry.list() });
+  };
+
+  return {
+    scenario: null, network: null, gallery: [], drivers: registry.list(), busy: "Abriendo el simulador", notice: null,
+    tab: "scenario", selection: null, tool: { kind: "select" }, follow: false, playing: false, speed: 1, tick: 0,
+    benchmark: NO_BENCHMARK,
+
+    async init() {
+      let last = 0;
+      engine.onTick = () => {
+        const now = performance.now();
+        if (now - last < 120 && engine.playing) return;
+        last = now;
+        set((s) => ({ tick: s.tick + 1 }));
+      };
+      engine.onError = (e) => {
+        set({ playing: false });
+        get().notify(`La simulación se ha detenido: ${message(e)}`, "error");
+      };
+      register(await restoreModels());
+      loadGallery().then((gallery) => set({ gallery })).catch((e) => get().notify(message(e), "error"));
+      const saved = await storage.get<Scenario>("session", "scenario");
+      if (saved) await open("Recuperando tu último escenario", async () => saved);
+      if (!get().scenario) await open("Abriendo el escenario", () => loadScenario(DEFAULT_SCENARIO));
+    },
+
+    openScenario: (id) => open("Abriendo el escenario", () => loadScenario(id)),
+    openFile: (file) => open(`Abriendo ${file.name}`, () => scenarioFromFile(file)),
+    openArea: (bbox) => open("Descargando las calles de OpenStreetMap", () => scenarioFromArea(bbox)),
+
+    update(patch) {
+      const { scenario } = get();
+      if (scenario) apply({ ...scenario, ...patch });
+    },
+
+    setControl(edgeIds, kind) {
+      const { scenario } = get();
+      if (!scenario) return;
+      const controls = { ...scenario.overrides.controls };
+      for (const id of edgeIds) {
+        if (kind) controls[id] = kind;
+        else delete controls[id];
+      }
+      apply({ ...scenario, overrides: { ...scenario.overrides, controls } }, true);
+    },
+
+    setTiming(controllerId, patch) {
+      const { scenario } = get();
+      if (!scenario) return;
+      const { timings } = scenario.overrides;
+      apply({
+        ...scenario,
+        overrides: { ...scenario.overrides, timings: { ...timings, [controllerId]: { ...timings?.[controllerId], ...patch } } },
+      }, true);
+    },
+
+    addVehicle(origin, destination) {
+      const { scenario, network } = get();
+      if (!scenario || !network) return;
+      if (!routeBetween(network, origin, destination)) {
+        get().notify("No hay ninguna ruta legal entre esos dos puntos. Prueba con otro destino.", "error");
+        return;
+      }
+      let n = scenario.vehicles.length + 1;
+      while (scenario.vehicles.some((v) => v.id === `v${n}`)) n++;
+      const vehicle: VehicleSpec = {
+        id: `v${n}`, name: `Vehículo ${n}`, type: "car", driver: "normative", origin, destination, departAt: 0,
+        supervised: true, color: VEHICLE_COLORS[(n - 1) % VEHICLE_COLORS.length],
+      };
+      apply({ ...scenario, vehicles: [...scenario.vehicles, vehicle] });
+      set({ tool: { kind: "select" }, selection: { kind: "vehicle", id: vehicle.id } });
+    },
+
+    updateVehicle(id, patch) {
+      const { scenario } = get();
+      if (scenario) apply({ ...scenario, vehicles: scenario.vehicles.map((v) => (v.id === id ? { ...v, ...patch } : v)) });
+    },
+
+    removeVehicle(id) {
+      const { scenario } = get();
+      if (!scenario) return;
+      apply({ ...scenario, vehicles: scenario.vehicles.filter((v) => v.id !== id) });
+      set({ selection: null });
+    },
+
+    select: (selection) => set({ selection, follow: selection?.kind === "vehicle" ? get().follow : false }),
+    setTool: (tool) => set({ tool }),
+    setTab: (tab) => set({ tab }),
+    setFollow: (follow) => set({ follow }),
+    setPlaying(playing) {
+      engine.playing = playing;
+      set({ playing });
+    },
+    setSpeed(speed) {
+      engine.speed = speed;
+      set({ speed });
+    },
+    reset() {
+      get().setPlaying(false);
+      restart();
+    },
+
+    async addModels(load) {
+      set({ busy: "Comprobando el modelo" });
+      try {
+        const definitions = await load();
+        register(definitions);
+        get().notify(`Listo: ${definitions.map((d) => d.name).join(", ")}. Asígnalo a un vehículo o compáralo.`);
+      } catch (e) {
+        get().notify(message(e), "error");
+      } finally {
+        set({ busy: null });
+      }
+    },
+    importModelFiles: (files) => get().addModels(() => importModels(files)),
+
+    removeModel(id) {
+      registry.remove(id);
+      void forgetModel(id);
+      set({ drivers: registry.list() });
+      const { scenario } = get();
+      if (!scenario) return;
+      const swap = (driver: string) => (driver === id ? "normative" : driver);
+      if (scenario.traffic.driver !== id && scenario.vehicles.every((v) => v.driver !== id)) return;
+      apply({
+        ...scenario, traffic: { ...scenario.traffic, driver: swap(scenario.traffic.driver) },
+        vehicles: scenario.vehicles.map((v) => ({ ...v, driver: swap(v.driver) })),
+      });
+    },
+
+    async compare(vehicleId, drivers, runs) {
+      const { scenario, network } = get();
+      const vehicle = scenario?.vehicles.find((v) => v.id === vehicleId);
+      if (!scenario || !network || !vehicle) return;
+      get().setPlaying(false);
+      abort?.abort();
+      const controller = (abort = new AbortController());
+      const base = { results: [], vehicleId, vehicleName: vehicle.name, runs };
+      set({ benchmark: { ...base, running: true, progress: 0 } });
+      try {
+        const results = await runBenchmark(network, scenario, registry, {
+          vehicleId, drivers, maxTime: vehicle.departAt + 600,
+          seeds: Array.from({ length: runs }, (_, i) => scenario.seed + i),
+          signal: controller.signal,
+          pause: () => new Promise((r) => setTimeout(r)),
+          onProgress: (progress) => {
+            if (!controller.signal.aborted) set((s) => ({ benchmark: { ...s.benchmark, progress } }));
+          },
+        });
+        set({ benchmark: { ...base, running: false, progress: 1, results } });
+      } catch (e) {
+        if (abort === controller) set({ benchmark: NO_BENCHMARK });
+        if (!controller.signal.aborted) get().notify(message(e), "error");
+      }
+    },
+    cancelCompare: () => abort?.abort(),
+
+    notify(text, tone = "info") {
+      set({ notice: { text, tone, id: ++noticeId } });
+    },
+  };
+});

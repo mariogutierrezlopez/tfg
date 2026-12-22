@@ -1,0 +1,77 @@
+{
+  "format": "tfg-sim/scenario@1",
+  "id": "goya",
+  "name": "Calle de Goya",
+  "description": "Avenidas de varios carriles con semáforos coordinados, stops y cedas en el barrio de Salamanca.",
+  "network": {
+    "url": "networks/goya.json"
+  },
+  "overrides": {},
+  "vehicles": [
+    {
+      "id": "v1",
+      "name": "Goya, sentido centro",
+      "type": "car",
+      "driver": "normative",
+      "origin": [
+        -3.675374,
+        40.429792
+      ],
+      "destination": [
+        -3.686472,
+        40.425391
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#1457a8"
+    },
+    {
+      "id": "v2",
+      "name": "Callejeo con stop",
+      "type": "car",
+      "driver": "cautious",
+      "origin": [
+        -3.679497,
+        40.424238
+      ],
+      "destination": [
+        -3.679827,
+        40.420925
+      ],
+      "departAt": 5,
+      "supervised": true,
+      "color": "#c2410c"
+    },
+    {
+      "id": "v3",
+      "name": "highway-env por Velázquez",
+      "type": "car",
+      "driver": "highway-env",
+      "origin": [
+        -3.688332,
+        40.421819
+      ],
+      "destination": [
+        -3.675217,
+        40.429802
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#0f766e"
+    }
+  ],
+  "traffic": {
+    "flow": 1500,
+    "driver": "normative",
+    "maxVehicles": 80
+  },
+  "weather": "dry",
+  "seed": 1,
+  "view": {
+    "center": [
+      -3.6787,
+      40.4247
+    ],
+    "zoom": 16.6
+  }
+}

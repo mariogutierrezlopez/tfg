@@ -1,0 +1,60 @@
+{
+  "format": "tfg-sim/scenario@1",
+  "id": "cuzco",
+  "name": "Castellana y Cuzco",
+  "description": "Vía urbana de hasta cinco carriles por sentido, con laterales, túnel y mucho cambio de carril.",
+  "network": {
+    "url": "networks/cuzco.json"
+  },
+  "overrides": {},
+  "vehicles": [
+    {
+      "id": "v1",
+      "name": "Castellana a Orense",
+      "type": "car",
+      "driver": "normative",
+      "origin": [
+        -3.690525,
+        40.452619
+      ],
+      "destination": [
+        -3.698492,
+        40.454204
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#1457a8"
+    },
+    {
+      "id": "v2",
+      "name": "Moto por Orense",
+      "type": "motorcycle",
+      "driver": "assertive",
+      "origin": [
+        -3.69282,
+        40.464231
+      ],
+      "destination": [
+        -3.685767,
+        40.457667
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#c2410c"
+    }
+  ],
+  "traffic": {
+    "flow": 1800,
+    "driver": "normative",
+    "maxVehicles": 80
+  },
+  "weather": "dry",
+  "seed": 1,
+  "view": {
+    "center": [
+      -3.6901,
+      40.4577
+    ],
+    "zoom": 16.4
+  }
+}

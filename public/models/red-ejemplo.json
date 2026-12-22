@@ -1,0 +1,11 @@
+{
+  "format": "tfg-sim/onnx@1",
+  "name": "Red de ejemplo",
+  "description": "Perceptrón de dos capas entrenado por imitación en los cuatro escenarios.",
+  "observation": "tfg-sim/obs@1",
+  "action": "continuous",
+  "accelerationRange": [
+    -5,
+    3
+  ]
+}

@@ -1,9 +1,22 @@
 [
-    {
-      "id": "escenario-1",
-      "title": "Rotonda Universidad Politecnica",
-      "description": "28223 Pozuelo de Alarcón, Madrid",
-      "csv": "/scenarios/escenario1.csv"
-    }
-  ]
-  
+  {
+    "id": "rotonda-upm",
+    "name": "Glorieta de la UPM",
+    "description": "El escenario original del TFG: tres coches coinciden en la glorieta junto al campus de Montegancedo."
+  },
+  {
+    "id": "goya",
+    "name": "Calle de Goya",
+    "description": "Avenidas de varios carriles con semáforos coordinados, stops y cedas en el barrio de Salamanca."
+  },
+  {
+    "id": "pozuelo",
+    "name": "Centro de Pozuelo",
+    "description": "Ocho glorietas encadenadas, cedas, stops y algún semáforo en calles de un carril."
+  },
+  {
+    "id": "cuzco",
+    "name": "Castellana y Cuzco",
+    "description": "Vía urbana de hasta cinco carriles por sentido, con laterales, túnel y mucho cambio de carril."
+  }
+]

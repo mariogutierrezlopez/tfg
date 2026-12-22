@@ -1,0 +1,23 @@
+{
+  "format": "tfg-sim/tree@1",
+  "name": "Árbol de ejemplo",
+  "description": "Decide en los cruces: para si debe ceder o hay alguien dentro, y si no, sigue.",
+  "scope": "junction",
+  "root": {
+    "condition": { "feature": "must_hold", "operator": ">", "value": 0.5 },
+    "true": {
+      "condition": { "feature": "hold_distance", "operator": "<", "value": 30 },
+      "true": { "action": "STOP" },
+      "false": { "action": "T-OFF" }
+    },
+    "false": {
+      "condition": { "feature": "leader_gap", "operator": "<", "value": 8 },
+      "true": { "action": "LB-ON" },
+      "false": {
+        "condition": { "feature": "conflict_time", "operator": "<", "value": 2 },
+        "true": { "action": "T-OFF" },
+        "false": { "action": "GO_AHEAD" }
+      }
+    }
+  }
+}

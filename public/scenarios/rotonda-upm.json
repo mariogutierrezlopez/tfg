@@ -1,0 +1,80 @@
+{
+  "format": "tfg-sim/scenario@1",
+  "id": "rotonda-upm",
+  "name": "Glorieta de la UPM",
+  "description": "El escenario original del TFG: tres coches coinciden en la glorieta junto al campus de Montegancedo.",
+  "network": {
+    "url": "networks/rotonda-upm.json"
+  },
+  "overrides": {},
+  "vehicles": [
+    {
+      "id": "v1",
+      "name": "Coche principal",
+      "type": "car",
+      "driver": "normative",
+      "origin": [
+        -3.835383,
+        40.424581
+      ],
+      "destination": [
+        -3.834453,
+        40.423913
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#1457a8",
+      "cruiseSpeed": 40
+    },
+    {
+      "id": "v2",
+      "name": "Coche 2",
+      "type": "car",
+      "driver": "normative",
+      "origin": [
+        -3.836641,
+        40.422935
+      ],
+      "destination": [
+        -3.838481,
+        40.424386
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#c2410c",
+      "cruiseSpeed": 30
+    },
+    {
+      "id": "v3",
+      "name": "Coche 3",
+      "type": "car",
+      "driver": "assertive",
+      "origin": [
+        -3.836418,
+        40.422775
+      ],
+      "destination": [
+        -3.838258,
+        40.424196
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#0f766e",
+      "cruiseSpeed": 30
+    }
+  ],
+  "traffic": {
+    "flow": 800,
+    "driver": "normative",
+    "maxVehicles": 80
+  },
+  "weather": "dry",
+  "seed": 1,
+  "view": {
+    "center": [
+      -3.83689,
+      40.42361
+    ],
+    "zoom": 17.6
+  }
+}

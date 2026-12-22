@@ -1,0 +1,60 @@
+{
+  "format": "tfg-sim/scenario@1",
+  "id": "pozuelo",
+  "name": "Centro de Pozuelo",
+  "description": "Ocho glorietas encadenadas, cedas, stops y algún semáforo en calles de un carril.",
+  "network": {
+    "url": "networks/pozuelo.json"
+  },
+  "overrides": {},
+  "vehicles": [
+    {
+      "id": "v1",
+      "name": "Cinco glorietas",
+      "type": "car",
+      "driver": "normative",
+      "origin": [
+        -3.819681,
+        40.429483
+      ],
+      "destination": [
+        -3.815123,
+        40.440203
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#1457a8"
+    },
+    {
+      "id": "v2",
+      "name": "Autobús por el centro",
+      "type": "bus",
+      "driver": "normative",
+      "origin": [
+        -3.8153,
+        40.440288
+      ],
+      "destination": [
+        -3.805538,
+        40.433906
+      ],
+      "departAt": 0,
+      "supervised": true,
+      "color": "#c2410c"
+    }
+  ],
+  "traffic": {
+    "flow": 900,
+    "driver": "normative",
+    "maxVehicles": 80
+  },
+  "weather": "dry",
+  "seed": 1,
+  "view": {
+    "center": [
+      -3.8138,
+      40.4318
+    ],
+    "zoom": 16.6
+  }
+}
