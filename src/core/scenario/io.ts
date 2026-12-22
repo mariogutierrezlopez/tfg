@@ -1,6 +1,7 @@
 import Papa from "papaparse";
 import type { LngLat } from "../geometry/vector";
 import type { OsmExtract } from "../network/osm";
+import { normalizeSeed } from "../random";
 import { VEHICLES, WEATHER, type VehicleTypeId } from "../vehicle/types";
 import type { Scenario, VehicleSpec } from "./types";
 
@@ -51,7 +52,7 @@ export function parseScenario(json: unknown): Scenario {
       maxVehicles: Math.min(200, Math.max(1, Number(s.traffic?.maxVehicles) || 80)),
     },
     weather: s.weather && s.weather in WEATHER ? s.weather : "dry",
-    seed: Math.floor(Number(s.seed)) || 1,
+    seed: normalizeSeed(s.seed),
     view: s.view && isLngLat(s.view.center) ? s.view : undefined,
   };
 }

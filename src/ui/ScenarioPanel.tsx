@@ -3,11 +3,12 @@ import { WEATHER, type Weather } from "../core/vehicle/types";
 import type { TrafficSpec } from "../core/scenario/types";
 import { download, slug } from "../data/download";
 import { mapRef } from "../map/mapRef";
+import { MAX_SEED, normalizeSeed } from "../core/random";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
-import { Button, Field, FileButton, Segmented, Slider } from "./controls";
+import { Button, Field, FileButton, IconButton, Segmented, Slider } from "./controls";
 import { kmh } from "./format";
-import { LuDownload, LuFolderOpen, LuPlus, LuSave } from "./icons";
+import { LuDices, LuDownload, LuFolderOpen, LuPlus, LuSave } from "./icons";
 
 export function ScenarioPanel() {
   const { scenario, gallery, drivers, selection, tool, update, select, setTool, openScenario, openFile } = useApp();
@@ -83,6 +84,10 @@ export function ScenarioPanel() {
         <p className="hint">Cambia el agarre de los neumáticos y la prudencia de los conductores.</p>
       </section>
 
+      <section>
+        <SeedField key={scenario.seed} seed={scenario.seed} onChange={(seed) => update({ seed })} />
+      </section>
+
       <section className="row">
         <FileButton accept=".json,.csv" icon={<LuFolderOpen aria-hidden />} onFiles={([f]) => void openFile(f)}>Abrir</FileButton>
         <Button
@@ -100,6 +105,28 @@ export function ScenarioPanel() {
         </Button>
       </section>
     </>
+  );
+}
+
+/** Semilla del azar: fija el tráfico que aparece, sus rutas y sus tipos de vehículo. */
+function SeedField({ seed, onChange }: { seed: number; onChange: (seed: number) => void }) {
+  return (
+    <Field label="Semilla" hint="Con la misma semilla y el mismo escenario, todo ocurre exactamente igual.">
+      {(id) => (
+        <div className="inline">
+          <input
+            id={id} type="number" min={1} max={MAX_SEED} step={1} defaultValue={seed}
+            onBlur={(e) => {
+              const next = normalizeSeed(e.target.value);
+              e.target.value = String(next);
+              if (next !== seed) onChange(next);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          />
+          <IconButton label="Otra semilla al azar" onClick={() => onChange(1 + Math.floor(Math.random() * 99_999))}><LuDices /></IconButton>
+        </div>
+      )}
+    </Field>
   );
 }
 

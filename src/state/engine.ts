@@ -24,7 +24,8 @@ export class Engine {
   telemetry = new TelemetryRecorder();
   playing = false;
   speed = 1;
-  /** Velocidad real alcanzada, por si el equipo no da más. */
+  /** Instante en el que se detiene sola, s. */
+  maxTime = Infinity;
   onTick: () => void = () => {};
   onError: (e: unknown) => void = () => {};
 
@@ -58,7 +59,8 @@ export class Engine {
     const generation = this.generation;
     this.busy = true;
     try {
-      while (this.accumulator >= DECISION_DT) {
+      while (this.accumulator >= DECISION_DT && this.playing) {
+        if (this.world!.time >= this.maxTime - 1e-6) break;
         const pending = this.tick();
         if (pending) await pending;
         if (generation !== this.generation) return;

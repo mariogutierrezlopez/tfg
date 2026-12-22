@@ -1,3 +1,12 @@
+/** El generador trabaja con enteros de 32 bits: por encima, dos semillas distintas darían lo mismo. */
+export const MAX_SEED = 4_294_967_295;
+
+/** Entero válido entre 1 y MAX_SEED; lo que no sea un número vale 1. */
+export function normalizeSeed(value: unknown): number {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) ? Math.min(MAX_SEED, Math.max(1, n)) : 1;
+}
+
 /** Generador determinista (mulberry32): misma semilla, misma simulación. */
 export class Random {
   private state: number;

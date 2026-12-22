@@ -3,7 +3,7 @@ import { storage } from "./storage";
 
 export type Bbox = OsmExtract["bbox"];
 
-const MIRRORS = [
+const MIRRORS = import.meta.env.VITE_OVERPASS_URL ? [import.meta.env.VITE_OVERPASS_URL] : [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",

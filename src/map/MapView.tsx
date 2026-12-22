@@ -14,7 +14,7 @@ import { addRoadLayers, showNetwork } from "./roads";
 // Sin esto, la versión compilada busca el worker donde no está.
 setWorkerUrl(workerUrl);
 
-const STYLE = "https://tiles.openfreemap.org/styles/positron";
+const STYLE = import.meta.env.VITE_MAP_STYLE_URL || "https://tiles.openfreemap.org/styles/positron";
 /** Si el mapa base no carga, la simulación se sigue viendo sobre un fondo liso. */
 const PLAIN_STYLE = {
   version: 8 as const, sources: {},
