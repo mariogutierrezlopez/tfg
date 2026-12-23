@@ -52,7 +52,7 @@ Las variables de `.env.example` son opcionales: sirven para usar servidores prop
 ## Cómo está hecho
 
 ```mermaid
-flowchart LR
+flowchart TB
   OSM[OpenStreetMap] --> Red[Red de carriles,<br>prioridades y semáforos]
   Madrid[Aforos de Madrid] --> Cal[Calibración]
   Red --> Mundo
@@ -177,7 +177,7 @@ Tres pasos:
 2. **Semáforos.** Sus tiempos no se publican, así que se calculan con el ciclo de Webster (1958). $L$ es el tiempo perdido por ciclo e $Y$ la suma de las cargas de cada fase:
 
    ```math
-   C = \frac{1{,}5\,L + 5}{1 - Y},
+   C = \frac{\tfrac32 L + 5}{1 - Y},
    \qquad
    Y = \sum_{\text{fases}} \max_{M}\; \frac{\sum_{m\in M} e_m q_m}{n_M\,S}
    ```
@@ -223,10 +223,13 @@ L(\theta) = \mathbb{E}_t\!\left[\min\!\left(r_t(\theta)\,\hat A_t,\; \mathrm{cli
 r_t(\theta) = \frac{\pi_\theta(a_t\mid o_t)}{\pi_{\theta_{\text{ant}}}(a_t\mid o_t)}
 ```
 
-La recompensa de cada décima de segundo premia avanzar y castiga lo peligroso. En resumen, con $[\cdot]$ igual a 1 si ocurre:
+La recompensa de cada décima de segundo premia avanzar y castiga lo peligroso. En resumen, con $[\cdot]$ igual a 1 si ocurre, $b$ la frenada y $v_{\text{rec}}$ la velocidad recomendada:
 
 ```math
-R_t = 0{,}1\,\frac{v}{v_{\text{rec}}} \;-\; 30\,[\text{choque}] \;-\; 10\,[\text{infracción}] \;-\; 10\,[\text{desvío perdido}] \;-\; 0{,}06\,\max(0,\,b-3)^2 \;-\; 0{,}02\,|\Delta a| \;-\;\dots
+\begin{aligned}
+R_t ={}& \tfrac{1}{10}\,\frac{v}{v_{\text{rec}}} \;-\; 30\,[\text{choque}] \;-\; 10\,[\text{infracción}] \;-\; 10\,[\text{desvío perdido}] \\
+&-\; \tfrac{6}{100}\,\max(0,\,b-3)^2 \;-\; \tfrac{2}{100}\,|\Delta a| \;-\; \cdots
+\end{aligned}
 ```
 
 Todos los términos están en [ml/agent/reward.py](ml/agent/reward.py). Usa la misma observación de 32 variables que ve en el navegador. Aprende primero en avenidas al azar de highway-env y después en las calles del simulador. Resultado en 100 episodios con semillas fijas, solo él entre tráfico normativo:
