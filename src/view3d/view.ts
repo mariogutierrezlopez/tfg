@@ -62,6 +62,9 @@ export class View3D {
   private queue: Parameters<SensorRig["capture"]>[5][] = [];
   private toClip = new Matrix4();
   private active = false;
+  /** Giro del mapa en 2D e inclinación en 3D, para dejar cada vista como estaba. */
+  private flatBearing = 0;
+  private pitch = 58;
   private network: RoadNetwork | null = null;
   private fixed: StaticScene | null = null;
   private weather = "";
@@ -126,10 +129,15 @@ export class View3D {
     const { map } = this;
     if (on) {
       if (this.incomplete && this.network) this.ready = this.loadNetwork(this.network);
+      this.flatBearing = map.getBearing();
       map.setMaxPitch(MAX_PITCH);
-      map.easeTo({ pitch: 58, duration: 350 });
+      // De golpe: seguir a un coche recoloca el mapa en cada fotograma y cortaría cualquier animación.
+      map.jumpTo({ pitch: this.pitch });
     } else {
       this.lockMap(false);
+      this.drag = null;
+      this.pitch = map.getPitch();
+      map.jumpTo({ pitch: 0, bearing: this.flatBearing });
       map.setMaxPitch(0);
       map.setPixelRatio(devicePixelRatio);
     }

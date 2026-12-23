@@ -96,6 +96,18 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
         map.setStyle(PLAIN_STYLE);
       }
     });
+    // El navegador puede retirar la tarjeta gráfica. El mapa se recupera solo; la vista 3D hay que rehacerla.
+    map.on("webglcontextlost", () => {
+      if (!view3d) return;
+      view3d.dispose();
+      viewRef.current = view3d = null;
+      overlay.visible = true;
+      const { view, setView, notify } = useApp.getState();
+      if (view.mode === "3d") {
+        setView({ mode: "2d" });
+        notify("La tarjeta gráfica se ha reiniciado y se ha pasado a 2D. Ya puedes volver al 3D.", "error");
+      }
+    });
     const unsubscribe = useApp.subscribe(sync);
     sync();
 
@@ -127,16 +139,24 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
     });
 
     let frame = 0;
+    let failed = false;
     const loop = (now: number) => {
-      engine.frame(now);
-      const { follow, selection, network } = useApp.getState();
-      if (follow && network && selection?.kind === "vehicle") {
-        const v = engine.world?.vehicles.find((x) => x.id === selection.id);
-        if (v) map.setCenter(network.projection.toLngLat(engine.pose(v)));
-      }
-      if (useApp.getState().view.mode === "3d" && view3d) view3d.frame(now);
-      else overlay.draw();
+      // Lo primero: un error suelto no puede dejar la pantalla parada para siempre.
       frame = requestAnimationFrame(loop);
+      try {
+        engine.frame(now);
+        const { follow, selection, network } = useApp.getState();
+        // Mientras se gira o se acerca el mapa a mano no se recoloca: cortaría el gesto.
+        if (follow && network && selection?.kind === "vehicle" && !map.isZooming() && !map.isRotating()) {
+          const v = engine.world?.vehicles.find((x) => x.id === selection.id);
+          if (v) map.setCenter(network.projection.toLngLat(engine.pose(v)));
+        }
+        if (useApp.getState().view.mode === "3d" && view3d) view3d.frame(now);
+        else overlay.draw();
+      } catch (e) {
+        if (!failed) console.error("Error al dibujar", e);
+        failed = true;
+      }
     };
     frame = requestAnimationFrame(loop);
 
