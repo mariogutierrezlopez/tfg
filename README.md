@@ -120,7 +120,7 @@ $T$ es la separación en segundos, $s_0$ la distancia en parado, $a$ y $b$ la ac
 \qquad \tilde a_{n} > -b_{\text{seg}}
 ```
 
-con cortesía $p = 0{,}3$, ganancia mínima $\Delta a_{\min} = 0{,}35$ m/s² y frenada impuesta máxima $b_{\text{seg}} = 2$ m/s².
+con una cortesía $p$ de 0,3, una ganancia mínima $\Delta a_{\min}$ de 0,35 m/s² y una frenada impuesta $b_{\text{seg}}$ de 2 m/s² como máximo.
 
 **No chocar: supervisor.** Va aparte del modelo y corrige cualquier orden que lo lleve a chocar o a saltarse una señal. Se basa en la velocidad máxima desde la que aún se puede parar detrás de otro que va a $v_l$ y está a una distancia $g$, con tiempo de reacción $\tau$ (Gipps y Krauss):
 
@@ -182,7 +182,7 @@ Tres pasos:
    Y = \sum_{\text{fases}} \max_{M}\; \frac{\sum_{m\in M} e_m q_m}{n_M\,S}
    ```
 
-   $M$ es cada grupo de movimientos que comparte $n_M$ carriles, $e_m$ el peso de un giro y $S = 1750$ veh/h la saturación.
+   $M$ es cada grupo de movimientos que comparte $n_M$ carriles, $e_m$ el peso de un giro y $S$ la saturación, 1750 veh/h por carril.
 
 3. **Conductor.** El IDM con menor GEH medio en las dos horas y, después, un ajuste de la demanda.
 
