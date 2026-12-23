@@ -10,6 +10,7 @@ import { useApp } from "../state/store";
 import { mapRef } from "./mapRef";
 import { Overlay } from "./overlay";
 import { addRoadLayers, showNetwork } from "./roads";
+import type { View3D } from "../view3d/view";
 
 // Sin esto, la versión compilada busca el worker donde no está.
 setWorkerUrl(workerUrl);
@@ -31,7 +32,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
   useEffect(() => {
     const map = new MapLibre({
       container: container.current!, style: STYLE, center: [-3.68, 40.425], zoom: 16, maxZoom: 21, minZoom: 3,
-      maxPitch: 0, pitchWithRotate: false, attributionControl: { compact: true },
+      maxPitch: 0, attributionControl: { compact: true },
     });
     mapRef.current = map;
     map.addControl(new NavigationControl({ visualizePitch: false }), "bottom-right");
@@ -40,6 +41,30 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
     let ready = false;
     let shownNetwork: unknown = null;
     let shownScenario: unknown = null;
+    let view3d: View3D | null = null;
+    let loading = false;
+
+    /** El código del 3D se descarga la primera vez que se pide. */
+    const syncView = () => {
+      const { view, network, setView, notify } = useApp.getState();
+      const on = view.mode === "3d";
+      if (on && !view3d) {
+        if (loading || !ready || !network) return;
+        loading = true;
+        import("../view3d/view").then(({ View3D }) => {
+          view3d = new View3D(map);
+          syncView();
+        }).catch((e) => {
+          setView({ mode: "2d" });
+          notify(e instanceof Error ? e.message : String(e), "error");
+        }).finally(() => { loading = false; });
+        return;
+      }
+      if (!view3d) return;
+      if (on && network) void view3d.setNetwork(network);
+      overlay.visible = !on;
+      void view3d.setActive(on);
+    };
 
     const sync = () => {
       const { network, scenario } = useApp.getState();
@@ -54,6 +79,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
         shownNetwork = network;
         showNetwork(map, network);
       }
+      syncView();
     };
     const start = () => {
       if (ready) return;
@@ -72,16 +98,23 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
     const unsubscribe = useApp.subscribe(sync);
     sync();
 
+    const pick = (p: { x: number; y: number }) => (useApp.getState().view.mode === "3d" && view3d ? view3d.pick(p) : overlay.pick(p));
+
     map.on("move", () => moved.current(map));
     map.on("dragstart", () => useApp.getState().setFollow(false));
     map.on("mousemove", (e) => {
       const adding = useApp.getState().tool.kind !== "select";
       overlay.hover = adding ? e.point : null;
-      map.getCanvas().style.cursor = adding ? "crosshair" : overlay.pick(e.point) ? "pointer" : "";
+      map.getCanvas().style.cursor = adding ? "crosshair" : pick(e.point) ? "pointer" : "";
     });
     map.on("click", (e) => {
       const app = useApp.getState();
-      if (app.tool.kind === "select") return app.select(overlay.pick(e.point));
+      if (app.tool.kind === "select") {
+        const found = pick(e.point);
+        // Con la cámara en un coche, un clic en vacío no lo suelta.
+        if (found || app.view.mode === "2d" || app.view.camera === "free") app.select(found);
+        return;
+      }
       const point = e.lngLat.toArray() as LngLat;
       const { network } = app;
       if (!network || !nearestLanes(network, network.projection.toLocal(point), 30).length) {
@@ -100,7 +133,8 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
         const v = engine.world?.vehicles.find((x) => x.id === selection.id);
         if (v) map.setCenter(network.projection.toLngLat(engine.pose(v)));
       }
-      overlay.draw();
+      if (useApp.getState().view.mode === "3d" && view3d) view3d.frame(now);
+      else overlay.draw();
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
@@ -108,6 +142,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
     return () => {
       cancelAnimationFrame(frame);
       unsubscribe();
+      view3d?.dispose();
       overlay.destroy();
       map.remove();
       mapRef.current = null;

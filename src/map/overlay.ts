@@ -1,8 +1,9 @@
 import type { Map as MapLibre } from "maplibre-gl";
 import { dist, type LngLat, type Vec } from "../core/geometry/vector";
 import { routeBetween } from "../core/network/routing";
-import { signalAt, type SignalState } from "../core/network/signals";
-import type { Edge, RoadNetwork } from "../core/network/types";
+import type { SignalState } from "../core/network/signals";
+import type { RoadNetwork } from "../core/network/types";
+import { blinker, braking, regulated, signalState, stopLine } from "../core/scene/controls";
 import type { VehicleSpec } from "../core/scenario/types";
 import type { Detector } from "../core/simulation/monitor";
 import type { SimVehicle } from "../core/simulation/vehicle";
@@ -36,20 +37,6 @@ function viewOf(map: MapLibre, net: RoadNetwork): View {
 }
 const toScreen = (v: View, p: Vec): Vec => ({ x: v.a * p.x + v.c * p.y + v.e, y: v.b * p.x + v.d * p.y + v.f });
 
-/** Centro de la línea de detención de un acceso y su semiancho. */
-function stopLine(e: Edge) {
-  const right = e.lanes[0];
-  const p = right.path.at(right.path.length);
-  const half = (right.width * e.lanes.length) / 2;
-  const [nx, ny] = [-Math.sin(p.heading), Math.cos(p.heading)];
-  const centre = { x: p.x + nx * (half - right.width / 2), y: p.y + ny * (half - right.width / 2) };
-  // La señal va a la derecha de la calzada.
-  const sign = { x: centre.x - nx * (half + 2.2), y: centre.y - ny * (half + 2.2) };
-  return { centre, half, nx, ny, sign };
-}
-
-const regulated = (net: RoadNetwork) => [...net.edges.values()].filter((e) => e.control.kind !== "none" && !e.internal);
-
 /** Vehículos, señales y rutas, dibujados en metros sobre el mapa. */
 export class Overlay {
   private readonly canvas = document.createElement("canvas");
@@ -57,6 +44,10 @@ export class Overlay {
   private readonly observer: ResizeObserver;
   private routes = new Map<string, { spec: VehicleSpec; net: RoadNetwork; line: Vec[] }>();
   hover: Vec | null = null;
+
+  set visible(on: boolean) {
+    this.canvas.style.display = on ? "" : "none";
+  }
 
   constructor(private readonly map: MapLibre) {
     this.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
@@ -212,8 +203,7 @@ export class Overlay {
       const at = toScreen(v, centre);
       if (at.x < -60 || at.y < -60 || at.x > clientWidth + 60 || at.y > clientHeight + 60) continue;
       const { control } = e;
-      const state = control.controllerId
-        ? signalAt(net.controllers.get(control.controllerId)!.timing, control.phase!, time).state : null;
+      const state = signalState(net, control, time);
       this.local(v);
       ctx.lineCap = "butt";
       ctx.strokeStyle = state ? SIGNAL_COLOR[state] : "#ffffff";
@@ -330,7 +320,7 @@ export class Overlay {
       ctx.arc(-0.1, 0, 0.27, 0, 2 * Math.PI);
       ctx.fill();
     }
-    if (vehicle.body.accel < -0.8 || vehicle.speed < 0.2) {
+    if (braking(vehicle)) {
       ctx.fillStyle = "#ff3b30";
       ctx.fillRect(-l, -w * 0.9, 0.25, w * 0.5);
       ctx.fillRect(-l, w * 0.4, 0.25, w * 0.5);
@@ -387,12 +377,4 @@ export class Overlay {
     }
     return best && { kind: "approach", edgeId: best.id };
   }
-}
-
-function blinker(v: SimVehicle): -1 | 0 | 1 {
-  if (v.laneChange) return v.laneChange.offset > 0 ? -1 : 1;
-  const next = v.ahead.items.find((i) => i.connector && i.end > v.ahead.s);
-  if (!next || next.start - v.ahead.s > 35) return 0;
-  const { turn } = next.connector!;
-  return turn === "left" || turn === "uturn" ? 1 : turn === "right" ? -1 : 0;
 }

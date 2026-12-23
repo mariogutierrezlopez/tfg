@@ -13,6 +13,7 @@ import { ModelsPanel } from "./ModelsPanel";
 import { Playback } from "./Playback";
 import { ScenarioPanel } from "./ScenarioPanel";
 import { SearchBox } from "./SearchBox";
+import { ViewControls } from "./ViewControls";
 import { VehicleInspector } from "./VehicleInspector";
 import "./styles.css";
 
@@ -23,7 +24,8 @@ const TABS: { id: Tab; label: string }[] = [
 const PANELS = { scenario: ScenarioPanel, models: ModelsPanel, metrics: MetricsPanel, compare: ComparePanel, log: LogPanel };
 
 export function App() {
-  const { tab, setTab, selection, tool, setTool, busy, notice, init, openArea } = useApp();
+  const { tab, setTab, selection, tool, setTool, busy, notice, init, openArea, view } = useApp();
+  const riding = view.mode === "3d" && view.camera !== "free";
   const [outside, setOutside] = useState<"no" | "far" | "ready">("no");
   const started = useRef(false);
 
@@ -87,12 +89,13 @@ export function App() {
             <Button tone="quiet" onClick={() => setTool({ kind: "select" })}>Cancelar</Button>
           </p>
         )}
-        {!busy && outside === "ready" && tool.kind === "select" && (
+        {!busy && !riding && outside === "ready" && tool.kind === "select" && (
           <Button tone="primary" icon={<LuDownload aria-hidden />} onClick={loadHere}>Simular esta zona</Button>
         )}
-        {!busy && outside === "far" && <p className="bubble">Acércate más para simular una zona nueva</p>}
+        {!busy && !riding && outside === "far" && <p className="bubble">Acércate más para simular una zona nueva</p>}
       </div>
 
+      <ViewControls />
       <Playback />
       {notice && <Notice key={notice.id} />}
     </main>

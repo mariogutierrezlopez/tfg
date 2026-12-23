@@ -88,6 +88,24 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Un rival escrito a mano.** La evaluación compara el agente con un IDM que ve exactamente lo mismo. Sin esa referencia, un porcentaje de choques no significa nada.
 
+## Vista 3D
+
+**three.js y no deck.gl.** Los dos se integran con MapLibre. deck.gl pesa 261 kB comprimidos y three.js 149 kB con lo que se usa aquí. Además, los sensores necesitan dibujar la misma escena desde otra cámara y con otros colores (clase, distancia). En three.js eso es cambiar un número en el sombreador; en deck.gl habría que escribir una capa y un efecto por cada sensor. A cambio, el instanciado y el descarte de lo que no se ve se han hecho a mano (`src/view3d/stage.ts`).
+
+**Edificios propios y no `fill-extrusion`.** La capa de MapLibre es más corta de escribir, pero solo se ve desde la cámara del mapa: la cámara del coche, la segmentación y el lidar no podrían usarla. Con edificios propios, todos miran la misma geometría.
+
+**Alturas del Catastro.** En Goya, OpenStreetMap solo trae la altura de 60 de 888 edificios. El Catastro publica las plantas de cada parte de edificio con licencia CC BY 4.0, así que las cuatro zonas de la galería usan esos datos, a 3 m por planta más 1 m de cubierta. En las zonas que se descargan al momento valen `height` y `building:levels`; si no constan, se usa la mediana de la zona o unas plantas típicas según el tipo de edificio. La interfaz lo marca como supuesto.
+
+**Una sola definición de cada objeto.** Un coche es una lista de prismas en `src/core/scene/shapes.ts`. De ahí salen la malla que se dibuja, el volumen que toca el lidar y las cajas. Con modelos descargados, el lidar mediría una cosa y la cámara vería otra. Tampoco hay licencias de terceros que citar.
+
+**El suelo se pinta por capas.** Aceras, calzada y marcas están todas a la altura cero. En vez de separarlas unos milímetros, que de lejos parpadean, se dibujan por orden sin mirar la profundidad.
+
+**Tres cámaras.** La libre es la del mapa, así que al cambiar entre 2D y 3D se conservan posición, zoom y giro. Las que siguen a un coche necesitan ver el horizonte, donde el mapa no tiene nada que dibujar; por eso pintan su propio suelo y su cielo encima. La inclinación libre se limita a 70° por lo mismo.
+
+**Carga aparte.** El código del 3D se descarga al pulsar «3D». Una prueba compila la web y comprueba que ningún módulo de three.js entra en la carga inicial.
+
+**La vista solo lee.** Las pruebas reproducen Goya sin interfaz, con el dibujo 2D y con la escena 3D y sus sensores: la telemetría sale igual byte a byte.
+
 ## Configuración
 
 No hay claves: OpenStreetMap, Overpass, Photon y OpenFreeMap son públicos. Las URL se pueden cambiar con variables `VITE_*` (ver `.env.example`). Esas variables acaban en el navegador, así que nunca deben contener secretos.

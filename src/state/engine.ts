@@ -4,7 +4,7 @@ import { lerp, wrapAngle } from "../core/geometry/vector";
 import type { RoadNetwork } from "../core/network/types";
 import type { Scenario } from "../core/scenario/types";
 import type { SimVehicle } from "../core/simulation/vehicle";
-import { VulnerableTraffic } from "../core/simulation/vulnerable";
+import { VulnerableTraffic, type VulnerableUser } from "../core/simulation/vulnerable";
 import { DECISION_DT, World } from "../core/simulation/world";
 
 export interface Pose {
@@ -34,7 +34,7 @@ export class Engine {
   private accumulator = 0;
   private lastFrame = 0;
   private busy = false;
-  private generation = 0;
+  generation = 0;
 
   load(network: RoadNetwork, scenario: Scenario, registry: DriverRegistry) {
     this.generation++;
@@ -114,6 +114,10 @@ export class Engine {
   vulnerable() {
     const t = Math.min(1, this.accumulator / DECISION_DT);
     return (this.world?.vulnerable.users ?? []).map((user) => ({ user, pose: VulnerableTraffic.pose(user, t) }));
+  }
+
+  vulnerablePose(user: VulnerableUser): Pose {
+    return VulnerableTraffic.pose(user, Math.min(1, this.accumulator / DECISION_DT));
   }
 
   /** Posición suavizada para dibujar. */

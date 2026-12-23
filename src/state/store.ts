@@ -18,6 +18,7 @@ import type { Bbox } from "../data/overpass";
 import { loadGallery, loadScenario, resolveNetwork, scenarioFromArea, scenarioFromFile, type GalleryItem } from "../data/scenarios";
 import { storage } from "../data/storage";
 import { engine } from "./engine";
+import { DEFAULT_VIEW, type CameraMode, type ViewState } from "./view";
 
 export type Tab = "scenario" | "models" | "metrics" | "compare" | "log";
 export type Selection = { kind: "vehicle"; id: string } | { kind: "approach"; edgeId: string } | null;
@@ -61,6 +62,7 @@ export interface AppState {
   tick: number;
   benchmark: Benchmark;
   batch: Batch;
+  view: ViewState;
 
   init(): Promise<void>;
   openScenario(id: string): Promise<void>;
@@ -79,6 +81,9 @@ export interface AppState {
   setTab(tab: Tab): void;
   setFollow(follow: boolean): void;
   setPlaying(playing: boolean): void;
+  setView(patch: Partial<ViewState>): void;
+  /** Las cámaras de coche necesitan uno: si no hay ninguno elegido, elige el primero. */
+  setCamera(camera: CameraMode): void;
   setSpeed(speed: number): void;
   reset(): void;
   addModels(load: () => Promise<DriverDefinition[]>): Promise<void>;
@@ -156,7 +161,7 @@ export const useApp = create<AppState>((set, get) => {
   return {
     scenario: null, network: null, gallery: [], drivers: registry.list(), busy: "Abriendo el simulador", notice: null,
     tab: "scenario", selection: null, tool: { kind: "select" }, follow: false, playing: false, speed: 1, tick: 0,
-    benchmark: NO_BENCHMARK, batch: NO_BATCH,
+    benchmark: NO_BENCHMARK, batch: NO_BATCH, view: DEFAULT_VIEW,
 
     async init() {
       let last = 0;
@@ -252,6 +257,17 @@ export const useApp = create<AppState>((set, get) => {
     setTool: (tool) => set({ tool }),
     setTab: (tab) => set({ tab }),
     setFollow: (follow) => set({ follow }),
+    setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
+    setCamera(camera) {
+      const { selection, view } = get();
+      const vehicles = engine.world?.vehicles ?? [];
+      if (camera !== "free" && !(selection?.kind === "vehicle" && vehicles.some((v) => v.id === selection.id))) {
+        const first = vehicles.find((v) => !v.isTraffic) ?? vehicles[0];
+        if (!first) return get().notify("Todavía no hay ningún vehículo al que seguir.");
+        set({ selection: { kind: "vehicle", id: first.id } });
+      }
+      set({ view: { ...view, camera } });
+    },
     setPlaying(playing) {
       engine.playing = playing;
       set({ playing });

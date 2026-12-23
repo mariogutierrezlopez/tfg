@@ -40,24 +40,26 @@ export async function loadArea(bbox: Bbox): Promise<OsmExtract> {
 }
 
 async function download(bbox: Bbox): Promise<OsmExtract> {
+  const extract = extractFromOverpass(await askOverpass(overpassQuery(bbox)), bbox);
+  if (!extract.ways.length) throw new Error("No hay calles para coches en esa zona.");
+  return extract;
+}
+
+/** Prueba los espejos por orden hasta que uno responda bien. */
+export async function askOverpass(query: string) {
   for (const url of MIRRORS) {
-    let json;
     try {
       const response = await fetch(url, {
-        method: "POST",
-        body: new URLSearchParams({ data: overpassQuery(bbox) }),
-        signal: AbortSignal.timeout(TIMEOUT),
+        method: "POST", body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(TIMEOUT),
       });
       if (!response.ok) continue;
       // Algunos espejos devuelven 200 con una página de error o un «remark».
-      json = JSON.parse(await response.text());
+      const json = JSON.parse(await response.text());
       if (typeof json.remark === "string" && json.remark.includes("error")) continue;
+      return json;
     } catch {
       continue;
     }
-    const extract = extractFromOverpass(json, bbox);
-    if (!extract.ways.length) throw new Error("No hay calles para coches en esa zona.");
-    return extract;
   }
   throw new Error("Los servidores de OpenStreetMap no responden. Prueba otra vez en un minuto.");
 }

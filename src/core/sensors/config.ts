@@ -1,0 +1,60 @@
+import type { VehicleTypeId } from "../vehicle/types";
+import { BOUNDS } from "../scene/shapes";
+
+/** Colocación en el vehículo: metros desde su centro (x delante, y izquierda, z desde el suelo) y grados. */
+export interface Mount {
+  x: number;
+  y: number;
+  z: number;
+  /** Positivo, a la izquierda. */
+  yaw: number;
+  /** Positivo, hacia arriba. */
+  pitch: number;
+}
+
+export interface CameraConfig {
+  mount: Mount;
+  width: number;
+  height: number;
+  /** Campo de visión horizontal, grados. */
+  fov: number;
+  /** Alcance del mapa de profundidad y de las cajas, m. */
+  range: number;
+}
+
+export interface LidarConfig {
+  mount: Mount;
+  channels: number;
+  /** Ángulos del canal más bajo y del más alto, grados. */
+  lower: number;
+  upper: number;
+  /** Separación horizontal entre rayos, grados. */
+  resolution: number;
+  range: number;
+  /** Desviación típica del error de distancia, m. */
+  noise: number;
+}
+
+export interface SensorConfig {
+  camera: CameraConfig;
+  lidar: LidarConfig;
+  /** Capturas por segundo de simulación. Divide a las 10 decisiones por segundo del núcleo. */
+  rate: 1 | 2 | 5 | 10;
+}
+
+export const RATES = [1, 2, 5, 10] as const;
+
+/** Cámara tras el parabrisas y lidar en el techo. */
+export function defaultSensors(type: VehicleTypeId): SensorConfig {
+  const { x1, z1 } = BOUNDS[type];
+  const round = (v: number) => Math.round(v * 10) / 10;
+  const tall = type === "bus" || type === "truck";
+  return {
+    camera: {
+      mount: { x: round(tall ? x1 : x1 * 0.2), y: 0, z: round(tall ? 2.2 : Math.max(1.3, z1 - 0.1)), yaw: 0, pitch: 0 },
+      width: 480, height: 270, fov: 90, range: 200,
+    },
+    lidar: { mount: { x: 0, y: 0, z: round(z1 + 0.3), yaw: 0, pitch: 0 }, channels: 32, lower: -25, upper: 15, resolution: 1, range: 80, noise: 0.02 },
+    rate: 5,
+  };
+}
