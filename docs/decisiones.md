@@ -106,6 +106,24 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **La vista solo lee.** Las pruebas reproducen Goya sin interfaz, con el dibujo 2D y con la escena 3D y sus sensores: la telemetría sale igual byte a byte.
 
+## Sensores virtuales
+
+**Unos se dibujan y otros se calculan.** La cámara, la segmentación y la profundidad salen de la tarjeta gráfica, con tres pasadas de la misma escena. El lidar y las cajas se calculan con rayos en `src/core/sensors`, sin navegador, para poder usarlos desde Python y desde la línea de órdenes. Otra opción era sacar el lidar del mapa de profundidad, pero hacen falta varias vistas para cubrir 360° y fuera del navegador no hay tarjeta gráfica.
+
+**Rayos en el hilo principal.** Un barrido de 32 canales y 1° (11 520 rayos) tarda entre 2 y 6,5 ms. Las fachadas van en una rejilla y los objetos móviles en 360 sectores alrededor del sensor, así que cada rayo solo mira lo que tiene cerca. No hizo falta un worker ni una librería de colisiones.
+
+**Las cajas miden lo visible.** Cada objeto se sondea con una rejilla de hasta 28 × 28 rayos. Si ninguno llega, no hay caja; si llega una parte, la caja ciñe esa parte y se guarda qué fracción se ve. La alternativa, contar píxeles en una imagen con un identificador por objeto, es más exacta, pero ata las cajas a la tarjeta gráfica. El error es de un paso de la rejilla, y solo en los bordes tapados.
+
+**Sin suavizar clases ni distancias.** Suavizar bordes mezcla colores: entre un coche y el cielo aparecería una clase que no existe. Solo se suaviza la imagen RGB.
+
+**Profundidad en dos bytes.** Un gris de 8 bits da saltos de casi un metro a 200 m. El sombreador escribe centímetros en dos canales. Es la distancia sobre el eje óptico (la `z` de la cámara), como en las cámaras de profundidad reales, no la longitud del rayo.
+
+**Miden en el instante de la decisión.** En pantalla los coches se suavizan entre dos decisiones; los sensores usan la posición exacta de la última. Por eso las frecuencias posibles son las que dividen a 10: 1, 2, 5 y 10 por segundo.
+
+**Azar aparte.** El ruido del lidar tiene su propio generador, que sale de la semilla y del instante. Si usara el de la simulación, encender el lidar cambiaría el tráfico.
+
+**Lo que no hacen.** Todo está en llano, a cota cero. El lidar no ve los tejados (por eso el sensor no pasa de 3,5 m), no simula el giro del cabezal ni la intensidad del rebote, y no distingue acera de calzada. Las aceras son una banda supuesta de 4 m.
+
 ## Configuración
 
 No hay claves: OpenStreetMap, Overpass, Photon y OpenFreeMap son públicos. Las URL se pueden cambiar con variables `VITE_*` (ver `.env.example`). Esas variables acaban en el navegador, así que nunca deben contener secretos.

@@ -44,6 +44,30 @@ export interface SensorConfig {
 
 export const RATES = [1, 2, 5, 10] as const;
 
+type Partially<T> = { [K in keyof T]?: T[K] extends object ? Partially<T[K]> : T[K] };
+export type SensorPatch = Partially<Pick<SensorConfig, "camera" | "lidar">>;
+
+/** Cambia solo lo que se indica y comprueba que los números tienen sentido. */
+export function withPatch(base: SensorConfig, patch: SensorPatch): SensorConfig {
+  const { camera, lidar } = {
+    camera: { ...base.camera, ...patch.camera, mount: { ...base.camera.mount, ...patch.camera?.mount } },
+    lidar: { ...base.lidar, ...patch.lidar, mount: { ...base.lidar.mount, ...patch.lidar?.mount } },
+  };
+  const check = (name: string, value: number, min: number, max: number) => {
+    if (!(value >= min && value <= max)) throw new Error(`Sensores: «${name}» debe estar entre ${min} y ${max}.`);
+  };
+  check("camera.width", camera.width, 16, 4096);
+  check("camera.height", camera.height, 16, 4096);
+  check("camera.fov", camera.fov, 5, 160);
+  check("camera.range", camera.range, 1, 650);
+  check("lidar.channels", lidar.channels, 1, 256);
+  check("lidar.resolution", lidar.resolution, 0.05, 90);
+  check("lidar.range", lidar.range, 1, 1000);
+  check("lidar.noise", lidar.noise, 0, 5);
+  check("lidar.lower", lidar.lower, -90, lidar.upper);
+  return { ...base, camera, lidar };
+}
+
 /** Cámara tras el parabrisas y lidar en el techo. */
 export function defaultSensors(type: VehicleTypeId): SensorConfig {
   const { x1, z1 } = BOUNDS[type];

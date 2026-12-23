@@ -6,6 +6,7 @@ import { useApp } from "../state/store";
 import { Button, Field, IconButton, Switch } from "./controls";
 import { decimal, kmh, metres } from "./format";
 import { LuCrosshair, LuTrash2, LuX } from "./icons";
+import { SensorPanel } from "./SensorPanel";
 import { LineChart } from "./LineChart";
 
 const HOLD: Record<HoldReason, string> = {
@@ -71,6 +72,8 @@ export function VehicleInspector({ id }: { id: string }) {
           </Button>
         )}
       </section>
+
+      {driving && <SensorPanel vehicle={live} />}
 
       {rows.length > 1 && (
         <section>

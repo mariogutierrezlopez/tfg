@@ -10,6 +10,7 @@ import { signalState } from "../core/scene/controls";
 import { isCyclist, vehicleLights, type StaticScene } from "../core/scene/scene";
 import { BOUNDS, LIGHT, SHAPES, type ShapeId } from "../core/scene/shapes";
 import type { Weather } from "../core/vehicle/types";
+import type { World } from "../core/simulation/world";
 import { VulnerableTraffic } from "../core/simulation/vulnerable";
 import { engine } from "../state/engine";
 import { driverColor } from "../state/view";
@@ -69,6 +70,8 @@ export interface Detail {
 }
 
 export interface SyncOptions {
+  /** Por defecto, la simulación que hay en pantalla. */
+  world?: World;
   /** Desde dónde se mira y qué se ve. */
   eye: Vector3;
   frustum: Frustum;
@@ -216,8 +219,8 @@ export class Stage {
   }
 
   /** Coloca todo según el estado de la simulación. */
-  sync({ eye, frustum, detail, exact, hide }: SyncOptions) {
-    const { world } = engine;
+  sync({ world: other, eye, frustum, detail, exact, hide }: SyncOptions) {
+    const world = other ?? engine.world;
     if (!world) return;
     shared.uFacade.value = detail.facade ? 1 : 0;
     for (const b of this.batches.values()) b.begin();

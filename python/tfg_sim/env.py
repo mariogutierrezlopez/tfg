@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import shutil
 import subprocess
@@ -88,6 +89,23 @@ class TfgSimEnv(gym.Env):
         info = state["info"]
         truncated = not state["terminated"] and info["time"] - self._start >= self._max_time
         return self._observation(state), self.reward(info), state["terminated"], truncated, info
+
+    def sensors(self, camera: dict | None = None, lidar: dict | None = None) -> dict:
+        """Cajas 2D y lidar del vehículo en este instante. No cambia la simulación.
+
+        Solo hay que indicar lo que se quiera distinto de lo normal, por ejemplo
+        ``env.sensors(camera={"fov": 70}, lidar={"channels": 64, "mount": {"z": 2}})``.
+        Los nombres son los de `src/core/sensors/config.ts`. Las imágenes necesitan
+        una tarjeta gráfica y solo se exportan desde la web.
+        """
+        reply = self._call({"cmd": "sensors", "config": {"camera": camera or {}, "lidar": lidar or {}}})
+        scan = reply["lidar"]
+        scan["points"] = np.frombuffer(base64.b64decode(scan["points"]), "<f4").reshape(-1, 3)
+        scan["labels"] = np.frombuffer(base64.b64decode(scan["labels"]), np.uint8)
+        scan["lidar_to_world"] = np.array(scan["lidar_to_world"])
+        for key in ("intrinsics", "world_to_camera"):
+            reply["camera"][key] = np.array(reply["camera"][key])
+        return reply
 
     def reward(self, info: dict) -> float:
         """Avanzar a la velocidad aconsejada, sin infracciones ni choques. Se puede redefinir."""

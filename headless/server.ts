@@ -3,7 +3,7 @@
  * petición por la entrada estándar, una respuesta por la salida. La usa el
  * paquete de Python `tfg_sim`.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { DriverRegistry } from "../src/core/drivers/registry";
 import { OBSERVATION_V1, toHighwayKinematics, toVector } from "../src/core/drivers/observation";
@@ -16,6 +16,12 @@ import { Random } from "../src/core/random";
 import { parseScenario } from "../src/core/scenario/io";
 import type { Scenario } from "../src/core/scenario/types";
 import { isInfraction } from "../src/core/simulation/metrics";
+import { CLASSES } from "../src/core/scene/classes";
+import { buildScene } from "../src/core/scene/scene";
+import type { Surroundings } from "../src/core/scene/surroundings";
+import { SensorSuite } from "../src/core/sensors/capture";
+import { defaultSensors, withPatch, type SensorPatch } from "../src/core/sensors/config";
+import { frameInfo } from "../src/core/sensors/frame";
 import { World } from "../src/core/simulation/world";
 import type { Weather } from "../src/core/vehicle/types";
 
@@ -36,10 +42,14 @@ interface ResetOptions {
 type Request =
   | { cmd: "reset"; options: ResetOptions }
   | { cmd: "step"; action: { acceleration: number; laneChange?: -1 | 0 | 1 }; repeat?: number }
+  | { cmd: "sensors"; config?: SensorPatch }
   | { cmd: "describe" };
 
+interface Entry { scenario: Scenario; network: RoadNetwork; surroundings: string | null; suite?: SensorSuite }
+
 const EGO = "ego";
-const cache = new Map<string, { scenario: Scenario; network: RoadNetwork }>();
+const cache = new Map<string, Entry>();
+let current: Entry;
 let world: World | null = null;
 let encode: (o: Observation) => Float32Array = toVector;
 let action: Action = { acceleration: 0 };
@@ -51,7 +61,10 @@ function load({ scenario: path, root }: ResetOptions) {
     const extract = "extract" in scenario.network
       ? scenario.network.extract
       : (JSON.parse(readFileSync(`${root}/${scenario.network.url}`, "utf8")) as OsmExtract);
-    cache.set(path, (entry = { scenario, network: buildNetwork(extract, scenario.overrides) }));
+    cache.set(path, (entry = {
+      scenario, network: buildNetwork(extract, scenario.overrides),
+      surroundings: "url" in scenario.network ? `${root}/${scenario.network.url.replace("networks/", "surroundings/")}` : null,
+    }));
   }
   return entry;
 }
@@ -96,7 +109,8 @@ function state(events: World["events"] = []) {
 }
 
 function reset(options: ResetOptions) {
-  const { scenario, network } = load(options);
+  current = load(options);
+  const { scenario, network } = current;
   const random = new Random(options.seed);
   const base = scenario.vehicles.find((v) => v.id === options.vehicle);
   if (options.vehicle && !base) throw new Error(`El escenario no tiene el vehículo «${options.vehicle}».`);
@@ -128,7 +142,29 @@ function step(request: Extract<Request, { cmd: "step" }>) {
   return result;
 }
 
+const base64 = (a: Float32Array | Uint8Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString("base64");
+
+/** Cajas y lidar del vehículo controlado, sin dibujar nada. */
+function sensors(patch: SensorPatch = {}) {
+  const v = world?.find(EGO);
+  if (!v) throw new Error("Llama antes a reset.");
+  if (!current.suite) {
+    const { surroundings: path, network } = current;
+    current.suite = new SensorSuite(buildScene(network, path && existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Surroundings) : null));
+  }
+  const config = withPatch(defaultSensors(v.model.id), patch);
+  const cloud = current.suite.lidar(world!, v, config);
+  const info = frameInfo(world!, v, config);
+  return {
+    time: info.time, vehicle: info.vehicle, camera: info.camera,
+    boxes: current.suite.boxes(world!, v, config).map(({ cls, ...b }) => ({ ...b, category: CLASSES[cls].name })),
+    lidar: { ...info.lidar, points: base64(cloud.points), labels: base64(cloud.labels) },
+    classes: CLASSES.map((c) => c.name),
+  };
+}
+
 function handle(request: Request) {
+  if (request.cmd === "sensors") return sensors(request.config);
   if (request.cmd === "reset") return reset(request.options);
   if (request.cmd === "step") return step(request);
   return { features: OBSERVATION_V1.map(({ name, unit, scale, description }) => ({ name, unit, scale, description })) };

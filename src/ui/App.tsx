@@ -13,6 +13,7 @@ import { ModelsPanel } from "./ModelsPanel";
 import { Playback } from "./Playback";
 import { ScenarioPanel } from "./ScenarioPanel";
 import { SearchBox } from "./SearchBox";
+import { SensorWindows } from "./SensorWindows";
 import { ViewControls } from "./ViewControls";
 import { VehicleInspector } from "./VehicleInspector";
 import "./styles.css";
@@ -24,8 +25,9 @@ const TABS: { id: Tab; label: string }[] = [
 const PANELS = { scenario: ScenarioPanel, models: ModelsPanel, metrics: MetricsPanel, compare: ComparePanel, log: LogPanel };
 
 export function App() {
-  const { tab, setTab, selection, tool, setTool, busy, notice, init, openArea, view } = useApp();
-  const riding = view.mode === "3d" && view.camera !== "free";
+  const { tab, setTab, selection, tool, setTool, busy, notice, init, openArea, view, sensors } = useApp();
+  // Con la cámara en un coche o las ventanas de los sensores abiertas, ese sitio está ocupado.
+  const riding = view.mode === "3d" && (view.camera !== "free" || (sensors.on && selection?.kind === "vehicle"));
   const [outside, setOutside] = useState<"no" | "far" | "ready">("no");
   const started = useRef(false);
 
@@ -95,6 +97,7 @@ export function App() {
         {!busy && !riding && outside === "far" && <p className="bubble">Acércate más para simular una zona nueva</p>}
       </div>
 
+      <SensorWindows />
       <ViewControls />
       <Playback />
       {notice && <Notice key={notice.id} />}

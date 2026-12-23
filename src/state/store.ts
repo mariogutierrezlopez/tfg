@@ -18,6 +18,8 @@ import type { Bbox } from "../data/overpass";
 import { loadGallery, loadScenario, resolveNetwork, scenarioFromArea, scenarioFromFile, type GalleryItem } from "../data/scenarios";
 import { storage } from "../data/storage";
 import { engine } from "./engine";
+import type { SensorConfig } from "../core/sensors/config";
+import { DEFAULT_SENSORS, type SensorsState } from "./sensors";
 import { DEFAULT_VIEW, type CameraMode, type ViewState } from "./view";
 
 export type Tab = "scenario" | "models" | "metrics" | "compare" | "log";
@@ -63,6 +65,9 @@ export interface AppState {
   benchmark: Benchmark;
   batch: Batch;
   view: ViewState;
+  sensors: SensorsState;
+  /** Grabación de sensores en marcha, o null. */
+  recording: { progress: number; text: string } | null;
 
   init(): Promise<void>;
   openScenario(id: string): Promise<void>;
@@ -81,6 +86,8 @@ export interface AppState {
   setTab(tab: Tab): void;
   setFollow(follow: boolean): void;
   setPlaying(playing: boolean): void;
+  setSensors(patch: Partial<SensorsState>): void;
+  setSensorConfig(vehicleId: string, config: SensorConfig): void;
   setView(patch: Partial<ViewState>): void;
   /** Las cámaras de coche necesitan uno: si no hay ninguno elegido, elige el primero. */
   setCamera(camera: CameraMode): void;
@@ -141,6 +148,8 @@ export const useApp = create<AppState>((set, get) => {
       set({
         scenario, network, selection: null, tool: { kind: "select" }, playing: false, follow: false,
         benchmark: NO_BENCHMARK, batch: NO_BATCH, tab: "scenario",
+        // Los identificadores del tráfico se repiten de un escenario a otro.
+        sensors: { ...get().sensors, configs: {} },
       });
       restart();
       save();
@@ -162,6 +171,7 @@ export const useApp = create<AppState>((set, get) => {
     scenario: null, network: null, gallery: [], drivers: registry.list(), busy: "Abriendo el simulador", notice: null,
     tab: "scenario", selection: null, tool: { kind: "select" }, follow: false, playing: false, speed: 1, tick: 0,
     benchmark: NO_BENCHMARK, batch: NO_BATCH, view: DEFAULT_VIEW,
+    sensors: DEFAULT_SENSORS, recording: null,
 
     async init() {
       let last = 0;
@@ -257,6 +267,8 @@ export const useApp = create<AppState>((set, get) => {
     setTool: (tool) => set({ tool }),
     setTab: (tab) => set({ tab }),
     setFollow: (follow) => set({ follow }),
+    setSensors: (patch) => set((s) => ({ sensors: { ...s.sensors, ...patch } })),
+    setSensorConfig: (id, config) => set((s) => ({ sensors: { ...s.sensors, configs: { ...s.sensors.configs, [id]: config } } })),
     setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
     setCamera(camera) {
       const { selection, view } = get();

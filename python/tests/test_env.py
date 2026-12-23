@@ -54,3 +54,40 @@ def test_errores_claros():
     with pytest.raises(RuntimeError, match="v99"):
         env.reset(seed=1)
     env.close()
+
+
+def test_medir_no_cambia_la_simulacion():
+    def drive(look: bool):
+        env = TfgSimEnv("goya")
+        env.reset(seed=3)
+        out = []
+        for i in range(60):
+            observation, *_ = env.step([0.4, 0.0])
+            out.append(observation)
+            if look and i % 10 == 0:
+                env.sensors()
+        env.close()
+        return np.array(out)
+
+    assert np.array_equal(drive(False), drive(True))
+
+
+def test_el_lidar_y_la_camara_coinciden():
+    env = TfgSimEnv("goya")
+    env.reset(seed=3)
+    for _ in range(30):
+        env.step([0.4, 0.0])
+    scan = env.sensors(lidar={"noise": 0, "channels": 16})
+    with pytest.raises(RuntimeError, match="camera.fov"):
+        env.sensors(camera={"fov": 500})
+    env.close()
+    points, labels = scan["lidar"]["points"], scan["lidar"]["labels"]
+    assert len(points) == len(labels) > 1000
+    world = np.c_[points, np.ones(len(points))] @ scan["lidar"]["lidar_to_world"].T
+    # Los puntos del suelo están a la altura cero del mundo.
+    assert np.abs(world[labels == 0, 2]).max() < 1e-3
+    # Y proyectados quedan por debajo del horizonte de una cámara sin inclinar.
+    camera = world[labels == 0] @ scan["camera"]["world_to_camera"].T
+    ahead = camera[camera[:, 2] > 1]
+    v = (ahead @ np.c_[scan["camera"]["intrinsics"], np.zeros(3)].T)[:, 1] / ahead[:, 2]
+    assert (v > scan["camera"]["height"] / 2).all()

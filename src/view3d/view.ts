@@ -4,12 +4,15 @@ import { wrapAngle, type LngLat, type Vec } from "../core/geometry/vector";
 import { routeBetween } from "../core/network/routing";
 import type { RoadNetwork } from "../core/network/types";
 import { buildScene, movingObjects, type StaticScene } from "../core/scene/scene";
+import type { SensorConfig } from "../core/sensors/config";
 import { SensorSuite } from "../core/sensors/capture";
 import type { SimVehicle } from "../core/simulation/vehicle";
 import { loadSurroundings } from "../data/surroundings";
 import { engine } from "../state/engine";
+import { configOf } from "../state/sensors";
 import { useApp, type Selection } from "../state/store";
 import type { Quality } from "../state/view";
+import { SensorRig } from "./rig";
 import { matrixFrustum, Stage, type Detail } from "./stage";
 import { Precipitation } from "./weather";
 
@@ -53,6 +56,8 @@ export class View3D {
   private readonly camera = new PerspectiveCamera(58, 1, 0.12, 2500);
   private readonly eye = new Vector3();
   private readonly rain = new Precipitation();
+  readonly rig: SensorRig;
+  private shown: unknown[] = [];
   private toClip = new Matrix4();
   private active = false;
   private network: RoadNetwork | null = null;
@@ -76,6 +81,7 @@ export class View3D {
     this.renderer = new WebGLRenderer({ canvas, context: gl, antialias: false });
     this.renderer.autoClear = false;
     this.renderer.info.autoReset = false;
+    this.rig = new SensorRig(this.renderer);
     this.firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
     this.camera.matrixAutoUpdate = false;
     this.camera.matrixWorldAutoUpdate = false;
@@ -149,8 +155,9 @@ export class View3D {
     this.stage?.dispose();
     this.fixed = fixed;
     this.stage = new Stage(network, fixed);
-    this.stage.scene.add(this.rain.rain, this.rain.snow);
+    this.stage.helpers.add(this.rain.rain, this.rain.snow, this.rig.cloud);
     this.suite = new SensorSuite(fixed);
+    this.shown = [];
     this.weather = "";
   }
 
@@ -233,6 +240,7 @@ export class View3D {
       stage.setWeather(scenario!.weather);
     }
     for (const task of [...this.tasks]) task();
+    this.updateSensors();
 
     const { width, height } = this.map.getCanvas();
     renderer.setRenderTarget(null);
@@ -265,6 +273,25 @@ export class View3D {
     } else renderer.clearDepth();
     renderer.render(stage.scene, camera);
     renderer.resetState();
+  }
+
+  /** Los sensores miden a su ritmo, en tiempo de simulación: entre capturas no cuestan nada. */
+  private updateSensors() {
+    const { stage, suite, rig } = this;
+    const { sensors, selection, recording } = useApp.getState();
+    if (recording) return;
+    const world = engine.world!;
+    const v = sensors.on && selection?.kind === "vehicle" ? world.vehicles.find((x) => x.id === selection.id) : undefined;
+    if (!v) {
+      rig.cloud.visible = false;
+      this.shown = [];
+      return;
+    }
+    const config: SensorConfig = configOf(sensors, v);
+    const now = [world, v.id, config, sensors, Math.floor(Math.round(world.time * 10) / (10 / config.rate))];
+    if (now.every((x, i) => x === this.shown[i])) return;
+    this.shown = now;
+    rig.show(stage!, suite!, world, v, config, sensors);
   }
 
   private plannedRoute(net: RoadNetwork, id: string): Vec[] {
@@ -309,6 +336,7 @@ export class View3D {
     if (this.map.getLayer(LAYER)) this.map.removeLayer(LAYER);
     this.stage?.dispose();
     this.rain.dispose();
+    this.rig.dispose();
   }
 }
 
