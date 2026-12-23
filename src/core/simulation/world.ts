@@ -5,7 +5,7 @@ import { bicycleRoutes, boundaryEdges, findRoute, isUturn, routeBetween, routeLe
 import type { Connector, Edge, RoadNetwork } from "../network/types";
 import { DEFAULT_DRIVER, type DriverRegistry } from "../drivers/registry";
 import { safeSpeed } from "../drivers/carFollowing";
-import { chooseLane } from "../drivers/lanePolicy";
+import { chooseLane, LANE_MARGIN, laneChangeDistance } from "../drivers/lanePolicy";
 import type { Action, Driver } from "../drivers/types";
 import { MAX_SEED, normalizeSeed, Random } from "../random";
 import type { Scenario, VehicleSpec } from "../scenario/types";
@@ -31,6 +31,9 @@ const GRIDLOCK_TIME = 180;
 /** Coches que como mucho esperan fuera de la zona. */
 const MAX_QUEUE = 1000;
 const TRAFFIC_COLORS = ["#8a94a3", "#a3aab5", "#6f7a8a", "#b9b2a6", "#7d8c8a"];
+
+/** Descanso entre cambios de carril voluntarios, s: sin él se va y se vuelve por ganancias mínimas. */
+const LANE_REST = 10;
 
 /** Segundos que se espera un hueco antes de seguir por donde lleve el carril: con el semáforo en rojo o abierto. */
 const PATIENCE = { closed: 8, open: 3 };
@@ -234,6 +237,14 @@ export class World {
     if (!dir || !v.lane || v.laneChange || this.time - v.lastLaneChange < 2.5) return;
     const target = v.lane.edge.lanes[v.lane.index + dir];
     if (!target || v.lane.path.length - v.s < 6) return;
+    // Los cambios que no pide la ruta se acaban antes del cruce y no se encadenan.
+    const needed = Math.sign(v.routeShift().shift) === dir;
+    if (!needed) {
+      const { edge, outgoing, path } = v.lane;
+      const crossing = edge.control.kind !== "none" || outgoing.some((c) => c.turn !== "straight" || c.conflicts.length > 0);
+      const room = crossing && v.routeIndex < v.route.length - 1 ? path.length - v.s - v.model.length / 2 : Infinity;
+      if (room < laneChangeDistance(v.speed) + LANE_MARGIN || this.time - v.lastLaneChange < LANE_REST) return;
+    }
     // En el ciclocarril la bici no adelanta: solo cambia si lo pide su ruta.
     if (v.model.id === "bicycle" && !v.routeShift().shift) return;
     if (v.supervised) {

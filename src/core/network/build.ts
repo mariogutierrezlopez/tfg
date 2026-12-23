@@ -4,6 +4,7 @@ import { clamp, dist, wrapAngle, type LngLat, type Vec } from "../geometry/vecto
 import { bboxCenter, type OsmExtract } from "./osm";
 import { addVulnerablePaths, isSignalled, isCrossingNode } from "./crossings";
 import { buildSignals } from "./signals";
+import { buildSigns } from "./signs";
 import { allowsBicycles, isOneway, isRoundabout, laneCounts, parseTurnLanes, roadRank, speedLimit } from "./tags";
 import type {
   ApproachControl, Connector, ControlKind, Edge, Junction, Lane, NetworkOverrides, RoadNetwork, Roundabout, Turn,
@@ -147,12 +148,13 @@ export function buildNetwork(osm: OsmExtract, overrides: NetworkOverrides = {}):
     bounds: [[w, s] as LngLat, [e, n] as LngLat],
     edges,
     lanes: [...edges.values()].flatMap((edge) => edge.lanes),
-    junctions, roundabouts, controllers, vulnerable: [],
+    junctions, roundabouts, controllers, vulnerable: [], signs: [], surveyedSigns: !!osm.signs,
   };
   addVulnerablePaths(network, osm, nodes, ways, (way) => {
     const { forward, backward } = laneCounts(way.tags, isOneway(way.tags) !== 0);
     return ((forward + backward) * LANE_WIDTH) / 2;
   }, shifts, members);
+  network.signs = buildSigns(network, osm);
   return network;
 }
 
@@ -565,7 +567,9 @@ function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
         // La rama pequeña de una bifurcación se toma solo desde su lado.
         const main = from.turnLanes ? undefined : exits.find(mainFork);
         if (main) through = onRight(main, exit) ? through.slice(-m) : through.slice(0, m);
-        through.forEach((lane, k) => pairs.push([lane, Math.min(k, m - 1), k > m - 1]));
+        // Si no caben todos, sobran los carriles más alejados del lado al que se gira.
+        const spare = exit.turn === "left" ? Math.max(0, through.length - m) : 0;
+        through.forEach((lane, k) => pairs.push([lane, clamp(k - spare, 0, m - 1), k < spare || k - spare > m - 1]));
         const last = through[through.length - 1];
         for (let k = through.length; k < m; k++) if (last !== undefined) pairs.push([last, k, false]);
       } else if (onRight(exit, straight)) {
@@ -616,8 +620,16 @@ function dropCrossing(j: Junction) {
 function lanesFor(from: Edge, turn: Turn, filter: boolean): number[] {
   const all = from.lanes.map((l) => l.index);
   if (!filter || !from.turnLanes) return all;
-  const matching = all.filter((i) => from.turnLanes![i].length === 0 || from.turnLanes![i].includes(turn));
-  return matching.length ? matching : all;
+  const marked = all.filter((i) => from.turnLanes![i].includes(turn));
+  // Un carril sin flecha sirve para seguir recto; para girar solo vale si es el de ese lado y ningún otro lo indica.
+  if (turn === "straight") {
+    const through = all.filter((i) => marked.includes(i) || from.turnLanes![i].length === 0);
+    return through.length ? through : all;
+  }
+  // Si el carril exterior no lleva flecha suele ser de bus. Aquí circulan todos por él, así que el giro
+  // se hace desde el borde: si no, se cruzaría por delante de quien sigue recto.
+  const count = Math.max(1, marked.length);
+  return turn === "left" ? all.slice(-count) : all.slice(0, count);
 }
 
 function addConnector(j: Junction, from: Lane, to: Lane, turn: Turn, laneDrop: boolean) {

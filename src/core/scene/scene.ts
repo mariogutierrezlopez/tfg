@@ -31,6 +31,7 @@ export interface StaticScene {
   buildings: Building[];
   trees: SceneObject[];
   posts: Post[];
+  signs: SceneObject[];
 }
 
 /** Luces encendidas de un vehículo, como bits de LIGHT. */
@@ -78,7 +79,8 @@ export function buildScene(net: RoadNetwork, surroundings: Surroundings | null):
       controllerId: e.control.controllerId, phase: e.control.phase,
     };
   });
-  if (!surroundings) return { buildings: [], trees: [], posts };
+  const signs = net.signs.map((s): SceneObject => ({ id: s.id, shape: s.code, cls: CLASS_ID.traffic_sign, x: s.x, y: s.y, heading: s.heading, scale: 1 }));
+  if (!surroundings) return { buildings: [], trees: [], posts, signs };
 
   const { buildings, trees } = unpackSurroundings(surroundings, net.projection);
   // Puntos de la calzada: lo que se construye encima (pasos elevados, soportales) taparía la calle.
@@ -109,7 +111,7 @@ export function buildScene(net: RoadNetwork, surroundings: Surroundings | null):
       .some((p) => inside(p, outline) && !yards.some((y) => inside(p, y)));
   };
   return {
-    posts, buildings: buildings.filter(clear),
+    posts, signs, buildings: buildings.filter(clear),
     trees: trees.filter((t) => !near(t.x - 4, t.y - 4, t.x + 4, t.y + 4).some((p) => Math.hypot(p.x - t.x, p.y - t.y) < p.half + 0.7))
       .map((t, i): SceneObject => ({
         // Tamaño y giro variados, pero siempre los mismos.

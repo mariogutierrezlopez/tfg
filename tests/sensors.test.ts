@@ -17,7 +17,7 @@ import { gallery, readJson, run } from "./helpers";
 const mount = { x: 0, y: 0, z: 1.5, yaw: 0, pitch: 0 };
 const camera: CameraConfig = { mount, width: 640, height: 360, fov: 90, range: 200 };
 const k = intrinsics(camera);
-const EMPTY: StaticScene = { buildings: [], trees: [], posts: [] };
+const EMPTY: StaticScene = { buildings: [], trees: [], posts: [], signs: [] };
 const wall = (x: number, height: number): StaticScene => ({
   ...EMPTY, buildings: [{ height, source: "osm", rings: [[{ x, y: -50 }, { x: x + 10, y: -50 }, { x: x + 10, y: 50 }, { x, y: 50 }]] }],
 });

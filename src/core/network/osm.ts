@@ -10,6 +10,8 @@ export interface OsmExtract {
   /** Vías ciclistas segregadas; no están en los extractos antiguos. */
   cycleways?: { id: number; nodes: number[]; tags: Record<string, string> }[];
   restrictions: { kind: string; from: number; via: number; to: number }[];
+  /** Señales verticales de un inventario oficial: [código, longitud, latitud]. Si falta, se deducen de las reglas. */
+  signs?: [string, number, number][];
 }
 
 const DRIVABLE =

@@ -1,6 +1,7 @@
 import type { Polyline } from "../geometry/polyline";
 import type { Projection } from "../geometry/projection";
 import type { LngLat, Vec } from "../geometry/vector";
+import type { RoadSign } from "./signs";
 
 export type ControlKind = "none" | "yield" | "stop" | "signal";
 export type Turn = "straight" | "left" | "right" | "uturn";
@@ -139,6 +140,9 @@ export interface RoadNetwork {
   roundabouts: Map<string, Roundabout>;
   controllers: Map<string, SignalControllerSpec>;
   vulnerable: VulnerablePath[];
+  signs: RoadSign[];
+  /** Falso si las señales se han deducido de las reglas de OSM. */
+  surveyedSigns: boolean;
 }
 
 /** Cambios del usuario sobre lo que dice OSM. */

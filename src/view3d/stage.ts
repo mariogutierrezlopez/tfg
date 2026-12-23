@@ -9,6 +9,7 @@ import { CLASS_ID } from "../core/scene/classes";
 import { signalState } from "../core/scene/controls";
 import { isCyclist, vehicleLights, type StaticScene } from "../core/scene/scene";
 import { BOUNDS, LIGHT, SHAPES, type ShapeId } from "../core/scene/shapes";
+import { isSignCode } from "../core/scene/signs";
 import type { Weather } from "../core/vehicle/types";
 import type { World } from "../core/simulation/world";
 import { VulnerableTraffic } from "../core/simulation/vulnerable";
@@ -137,8 +138,11 @@ export class Stage {
       stop: CLASS_ID.traffic_sign, yield: CLASS_ID.traffic_sign,
     };
     for (const shape of Object.keys(SHAPES) as ShapeId[]) {
-      const capacity = shape === "tree" ? fixed.trees.length + 1 : 1200;
-      const material = makeMaterial({ cls: classes[shape] ?? CLASS_ID.vehicle });
+      const sign = isSignCode(shape);
+      const copies = sign ? fixed.signs.filter((x) => x.shape === shape).length : 0;
+      if (sign && !copies) continue;
+      const capacity = sign ? copies : shape === "tree" ? fixed.trees.length + 1 : 1200;
+      const material = makeMaterial({ cls: sign ? CLASS_ID.traffic_sign : classes[shape] ?? CLASS_ID.vehicle });
       for (const near of [true, false]) {
         const batch = new Batch(shapeGeometry(shape, near), material, capacity);
         this.batches.set(`${shape}${near ? "" : "-far"}`, batch);
@@ -257,6 +261,7 @@ export class Stage {
       const state = signalState(this.net, p, world.time);
       put(p.shape, p.x, p.y, p.heading, 1, [1, 1, 1], state ? LIGHT[state] : 0, false);
     }
+    for (const x of this.fixed.signs) put(x.shape, x.x, x.y, x.heading, 1, [1, 1, 1], 0, false);
     for (const t of this.fixed.trees) put("tree", t.x, t.y, t.heading, t.scale, [1, 1, 1], 0, true);
     for (const b of this.batches.values()) b.end();
     this.shadows.count = shadows;

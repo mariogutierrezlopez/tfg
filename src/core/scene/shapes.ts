@@ -1,4 +1,5 @@
 import type { VehicleTypeId } from "../vehicle/types";
+import { SIGNS, type SignCode } from "./signs";
 
 /** Piezas que se encienden: cada una ocupa un bit del estado de luces de un objeto. */
 export const LIGHT = { brake: 1, left: 2, right: 4, red: 8, yellow: 16, green: 32 } as const;
@@ -20,7 +21,7 @@ export interface Part {
   detail?: boolean;
 }
 
-export type ShapeId = VehicleTypeId | "pedestrian" | "signal" | "stop" | "yield" | "tree";
+export type ShapeId = VehicleTypeId | "pedestrian" | "signal" | "stop" | "yield" | "tree" | SignCode;
 
 const GLASS = "#26323d";
 const TYRE = "#1d2126";
@@ -62,8 +63,20 @@ const rider = (x: number, seat: number, clothes: string, helmet: string): Part[]
 const LAMP = (z: number, color: string, light: number): Part => ({ axis: "x", profile: ngon(8, 0, z, 0.1), from: 0.13, to: 0.16, color, light });
 const pole = (height: number): Part => ({ axis: "z", profile: ngon(6, 0, 0, 0.06), from: 0, to: height, color: METAL });
 
+/** Poste, placa y dibujo de una señal, mirando hacia x. */
+const signParts = (code: SignCode): Part[] => {
+  const [base, ...layers] = SIGNS[code].layers;
+  const plate = (points: [number, number][], from: number, to: number, color: string, extra: Partial<Part> = {}): Part =>
+    ({ axis: "x", profile: points.map(([a, b]) => [a, b + 2.5]), from, to, color, ...extra });
+  return [
+    pole(2.5), plate(base.points, 0.045, 0.055, METAL), plate(base.points, 0.055, 0.075, base.color),
+    ...layers.map((l, i) => plate(l.points, 0.075, 0.08 + i * 0.004, l.color, { detail: true })),
+  ];
+};
+
 /** Modelos low-poly. La misma definición sirve para dibujar, para el lidar y para las cajas. */
-export const SHAPES: Record<ShapeId, Part[]> = {
+export const SHAPES = {
+  ...Object.fromEntries((Object.keys(SIGNS) as SignCode[]).map((code) => [code, signParts(code)])),
   car: [
     { axis: "y", profile: [[-2.2, 0.32], [2.15, 0.32], [2.25, 0.55], [2.1, 0.76], [0.95, 0.92], [-2.15, 0.96], [-2.25, 0.7]], from: -0.91, to: 0.91, color: "paint" },
     { axis: "y", profile: [[-1.95, 0.94], [0.98, 0.9], [0.22, 1.38], [-1.35, 1.4]], from: -0.78, to: 0.78, color: GLASS },
@@ -137,7 +150,7 @@ export const SHAPES: Record<ShapeId, Part[]> = {
     { axis: "z", profile: ngon(8, 0, 0, 2), from: 3.3, to: 5.2, color: "#688d4f" },
     { axis: "z", profile: ngon(8, 0, 0, 1.3), from: 5.2, to: 6.4, color: "#75995a" },
   ],
-};
+} as Record<ShapeId, Part[]>;
 
 export interface Bounds { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }
 

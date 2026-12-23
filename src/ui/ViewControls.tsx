@@ -63,11 +63,20 @@ export function ViewControls() {
           <Switch label="Contador de FPS" checked={view.fps} onChange={(fps) => setView({ fps })} />
           {is3d && <Legend />}
           {is3d && <p className="hint">Edificios: Dirección General del Catastro (CC BY 4.0) en las zonas de la galería; OpenStreetMap en las demás.</p>}
+          <SignsNote />
           {is3d && <Assumption>La anchura de las aceras, y la altura de los edificios que no constan.</Assumption>}
         </div>
       )}
     </div>
   );
+}
+
+function SignsNote() {
+  const network = useApp((s) => s.network);
+  if (!network?.signs.length) return null;
+  return network.surveyedSigns
+    ? <p className="hint">Señales verticales: inventario del Ayuntamiento de Madrid (CC BY 4.0). Se ven al acercar el mapa.</p>
+    : <Assumption>Aquí no hay inventario de señales: se colocan según las reglas de OpenStreetMap.</Assumption>;
 }
 
 function Legend() {

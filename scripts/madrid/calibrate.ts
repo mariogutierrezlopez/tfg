@@ -3,13 +3,14 @@
  *
  *   npm run madrid:calibrate            proceso completo (alrededor de una hora con 8 núcleos)
  *   npm run madrid:calibrate -- corto   comprobación del circuito, sin escribir resultados
+ *   npm run madrid:calibrate -- evaluar mide otra vez lo ya calibrado, sin buscar nada: tras cambiar la conducción
  *
  * 1. Demanda por rutas y semáforos a partir de los sensores de calibración de cada hora.
  * 2. Parámetros del IDM: un solo conductor, el de menor GEH medio en las dos horas.
  * 3. Ajuste de la demanda: donde la simulación se queda corta se pide más tráfico, y al revés.
  * 4. Evaluación con otras semillas, también en los sensores y los días reservados.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { demandTotal } from "../../src/core/calibration/demand";
 import { fit, type Fit } from "../../src/core/calibration/geh";
 import { STYLES, type DrivingStyle } from "../../src/core/drivers/normative";
@@ -20,6 +21,7 @@ import { HOURS } from "./sensors";
 import { ATTRIBUTION, LOCATIONS, MONTH } from "./source";
 
 const short = process.argv.includes("corto");
+const evaluateOnly = process.argv.includes("evaluar");
 const JOBS = 8;
 const SEARCH = short ? { seeds: [1], warmUp: 30, seconds: 30 } : { seeds: [1, 2], warmUp: 400, seconds: 300 };
 const ADJUST = short ? SEARCH : { seeds: [1, 2, 3], warmUp: 400, seconds: 600 };
@@ -66,23 +68,24 @@ const tryStyles = async (styles: DrivingStyle[]) => {
   }
   search.push(...found);
 };
-await tryStyles(HEADWAYS.flatMap((headway) => VIGOURS.map((vigour) => ({ headway, minGap: 2, vigour, speed: 1 }))));
-const first = best(search, total).style;
+if (!evaluateOnly) await tryStyles(HEADWAYS.flatMap((headway) => VIGOURS.map((vigour) => ({ headway, minGap: 2, vigour, speed: 1 }))));
+const saved = JSON.parse(readFileSync("src/core/drivers/calibrated.json", "utf8")) as DrivingStyle;
+const first = evaluateOnly ? saved : best(search, total).style;
 // Por encima de 1 iría más rápido que el límite: el conductor calibrado también respeta las normas.
-if (!short) await tryStyles([{ ...first, minGap: 1.5 }, { ...first, speed: 0.92 }]);
-const { style } = best(search, total);
+if (!short && !evaluateOnly) await tryStyles([{ ...first, minGap: 1.5 }, { ...first, speed: 0.92 }]);
+const style = evaluateOnly ? saved : best(search, total).style;
 log("Elegido", JSON.stringify(style));
 
 const round = (x: number, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
 const write = (path: string, data: unknown) => writeFileSync(path, `${JSON.stringify(data, null, 1)}\n`);
-if (!short) write("src/core/drivers/calibrated.json", { headway: style.headway, minGap: style.minGap, vigour: style.vigour, speed: style.speed ?? 1 });
+if (!short && !evaluateOnly) write("src/core/drivers/calibrated.json", { headway: style.headway, minGap: style.minGap, vigour: style.vigour, speed: style.speed ?? 1 });
 
 for (const [index, h] of hours.entries()) {
   const { stations, measured, base, evaluate, days } = h;
   let target = new Map(measured.map((s) => [s.id, s.observed]));
   const rounds: { plan: Plan; fit: Fit }[] = [];
   let current = base;
-  for (let n = 0; n < (short ? 2 : 4); n++) {
+  for (let n = 0; n < (evaluateOnly ? 0 : short ? 2 : 4); n++) {
     const [runs] = await evaluate([{ ...current, style }], ADJUST);
     rounds.push({ plan: current, fit: h.score(runs) });
     log("Demanda", h.name, n, Math.round(demandTotal(current.demand)), "veh/h", text(rounds[n].fit));
@@ -93,7 +96,11 @@ for (const [index, h] of hours.entries()) {
     }));
     current = plan(net, routes, measured, (s) => target.get(s.id)!);
   }
-  const adjusted = best(rounds, (r) => r.fit.meanGeh).plan;
+  const stored = () => {
+    const { traffic, overrides } = JSON.parse(readFileSync(`public/scenarios/${h.id}.json`, "utf8"));
+    return { demand: traffic.demand, timings: overrides.timings } as Plan;
+  };
+  const adjusted = evaluateOnly ? stored() : best(rounds, (r) => r.fit.meanGeh).plan;
 
   const variants = [
     { id: "before", style: STYLES.normal as DrivingStyle, ...base },
@@ -116,13 +123,14 @@ for (const [index, h] of hours.entries()) {
   write(`public/calibration/${h.id}.json`, {
     format: "tfg-sim/calibration@1", zone: ZONE, source: { ...ATTRIBUTION, files: [MONTH.file, LOCATIONS.file] },
     hour: h.hour, days, seeds: FINAL.seeds, warmUp: FINAL.warmUp, seconds: FINAL.seconds,
-    search: search.map((s) => ({ ...s.style, meanGeh: round(s.fits[index].meanGeh, 2), good: round(s.fits[index].good, 3) })),
+    search: evaluateOnly ? JSON.parse(readFileSync(`public/calibration/${h.id}.json`, "utf8")).search : search.map((s) => ({ ...s.style, meanGeh: round(s.fits[index].meanGeh, 2), good: round(s.fits[index].good, 3) })),
     results: JSON.parse(JSON.stringify(results, (_, v) => (typeof v === "number" ? round(v, 3) : v))),
     stations: stations.map((s: Station) => ({
       id: s.id, name: s.name, role: s.role, observed: Math.round(s.observed), reserved: Math.round(s.reserved),
       ...Object.fromEntries(variants.map((v, k) => [v.id, Math.round(averageFlow(runs[k], s.id))])),
     })),
   });
+  if (evaluateOnly) continue;
   write(`public/scenarios/${h.id}.json`, {
     ...hourScenario(osm, stations, { ...adjusted, seed: 1 }, "calibrated"), id: h.id, name: h.name, network: { url: `networks/${ZONE}.json` },
     description: `Un laborable de noviembre de 2026, de ${h.hour} a ${h.hour + 1} h, con la demanda ajustada a los aforos del Ayuntamiento de Madrid.`,

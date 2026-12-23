@@ -12,6 +12,11 @@ export interface LanePolicyParams {
   keepRight: number;
 }
 
+/** Metros que ocupa un cambio de carril cómodo. */
+export const laneChangeDistance = (speed: number) => clamp(3.6 * speed, 11, 110);
+/** Margen entre el final de un cambio voluntario y el cruce, m. */
+export const LANE_MARGIN = 10;
+
 /**
  * Decide el cambio de carril con MOBIL (Kesting, 2007) más la ruta: cuanto más
  * cerca está el desvío, menos hueco se exige para colocarse en el carril.
@@ -36,6 +41,9 @@ export function chooseLane(o: Observation, desired: number, p: IdmParams, params
     return fits(side, params.maxImposedBraking + 2.5 * urgency) ? shift : 0;
   }
   if (o.inRoundabout || o.routeShiftDistance < 80 || o.speed < 3) return 0;
+
+  // Junto al cruce ya no se cambia por gusto: el cambio acabaría dentro de él.
+  if (o.junction.distance < laneChangeDistance(o.speed) + LANE_MARGIN) return 0;
 
   let best: -1 | 0 | 1 = 0;
   let bestGain = params.threshold;

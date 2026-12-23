@@ -83,8 +83,9 @@ export function parseTurnLanes(raw: string | undefined, lanes: number): Turn[][]
   return parts.reverse().map((lane) => {
     const turns = new Set<Turn>();
     for (const t of lane.split(";")) {
+      if (t.startsWith("merge")) continue;
       if (t.includes("left")) turns.add("left");
-      else if (t.includes("right") && !t.startsWith("merge")) turns.add("right");
+      else if (t.includes("right")) turns.add("right");
       else if (t === "through") turns.add("straight");
       else if (t === "reverse") turns.add("uturn");
     }

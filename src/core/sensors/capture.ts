@@ -17,7 +17,7 @@ export class SensorSuite {
   }
 
   private objects(world: World): SceneObject[] {
-    return [...movingObjects(world), ...this.scene.posts, ...this.scene.trees];
+    return [...movingObjects(world), ...this.scene.posts, ...this.scene.signs, ...this.scene.trees];
   }
 
   boxes(world: World, vehicle: SimVehicle, { camera }: SensorConfig): Box2D[] {

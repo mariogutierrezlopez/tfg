@@ -1,5 +1,6 @@
 import type { ExpressionSpecification, Map as MapLibre, GeoJSONSource, LineLayerSpecification } from "maplibre-gl";
 import type { RoadNetwork } from "../core/network/types";
+import { arrowPolygons, laneArrows } from "../core/scene/markings";
 
 const ROAD = "#d9dee5";
 const EDGE = "#aeb7c3";
@@ -17,6 +18,7 @@ export function addRoadLayers(map: MapLibre) {
   map.addSource("lanes", { type: "geojson", data: EMPTY });
   map.addSource("connectors", { type: "geojson", data: EMPTY });
   map.addSource("markings", { type: "geojson", data: EMPTY });
+  map.addSource("arrows", { type: "geojson", data: EMPTY });
   // Bajo los rótulos del mapa base, para que se sigan leyendo los nombres de calle.
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
   const line = (id: string, source: string, paint: LineLayerSpecification["paint"], cap: "round" | "butt" = "butt") =>
@@ -25,6 +27,7 @@ export function addRoadLayers(map: MapLibre) {
   line("connector-fill", "connectors", { "line-color": JUNCTION });
   line("lane-fill", "lanes", { "line-color": ROAD });
   line("lane-marking", "markings", { "line-color": "#ffffff", "line-dasharray": [14, 14] });
+  map.addLayer({ id: "lane-arrows", source: "arrows", type: "fill", minzoom: 16.5, paint: { "fill-color": "#ffffff" } }, firstLabel);
 }
 
 export function showNetwork(map: MapLibre, net: RoadNetwork) {
@@ -41,6 +44,17 @@ export function showNetwork(map: MapLibre, net: RoadNetwork) {
   set("markings", net.lanes
     .filter((l) => l.index < l.edge.lanes.length - 1 && l.path.length > 8)
     .map((l) => feature(l.path.offset(l.width / 2).points, {})));
+
+  map.getSource<GeoJSONSource>("arrows")?.setData({
+    type: "FeatureCollection",
+    features: laneArrows(net).map((arrow) => ({
+      type: "Feature" as const, properties: {},
+      geometry: {
+        type: "MultiPolygon" as const,
+        coordinates: arrowPolygons(arrow).map((p) => [[...p, p[0]].map((q) => net.projection.toLngLat(q))]),
+      },
+    })),
+  });
 
   const latitude = net.projection.origin[1];
   map.setPaintProperty("lane-edge", "line-width", metres(["+", ["get", "width"], 0.7], latitude));

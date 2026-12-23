@@ -4,6 +4,7 @@ import type { Vec } from "../core/geometry/vector";
 import type { RoadNetwork } from "../core/network/types";
 import { stopLine } from "../core/scene/controls";
 import { regulated } from "../core/scene/controls";
+import { arrowPolygons, laneArrows } from "../core/scene/markings";
 import { SHAPES, vertices, type ShapeId } from "../core/scene/shapes";
 import type { Building } from "../core/scene/surroundings";
 import { rgb } from "./material";
@@ -156,6 +157,17 @@ export function groundGeometry(net: RoadNetwork): GroundGeometry {
         for (let s = 1; s < line.length - 2; s += 5) ribbon(markings, line.slice(s, s + 2), 0.07, 0.07, WHITE);
       }
     });
+  }
+  for (const arrow of laneArrows(net)) {
+    for (const polygon of arrowPolygons(arrow)) {
+      // Hacia arriba siempre, para que no la descarte el sombreador por estar del revés.
+      const [a, b, c] = polygon;
+      const points = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0 ? polygon : [...polygon].reverse();
+      for (let i = 1; i < points.length - 1; i++) {
+        const at = (p: Vec): P3 => [p.x, p.y, 0];
+        markings.triangle(at(points[0]), at(points[i]), at(points[i + 1]), [0, 0, 1], WHITE);
+      }
+    }
   }
   for (const e of regulated(net)) {
     const { centre: c, half, nx, ny } = stopLine(e);

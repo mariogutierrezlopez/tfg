@@ -12,6 +12,7 @@
     "build:headless": "esbuild headless/server.ts --bundle --platform=node --format=esm --outfile=python/tfg_sim/core.mjs",
     "scenario:fetch": "tsx scripts/fetch-network.ts",
     "surroundings:fetch": "tsx scripts/fetch-surroundings.ts",
+    "signs:fetch": "tsx scripts/fetch-signs.ts",
     "sensors": "tsx scripts/sensors.ts",
     "compare": "tsx scripts/compare.ts",
     "madrid:download": "tsx scripts/madrid/download.ts",

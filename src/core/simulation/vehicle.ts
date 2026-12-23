@@ -2,6 +2,7 @@ import { Polyline } from "../geometry/polyline";
 import { clamp, wrapAngle, type Vec } from "../geometry/vector";
 import type { Connector, Edge, Lane } from "../network/types";
 import type { Action, Driver, Hold, Observation } from "../drivers/types";
+import { laneChangeDistance } from "../drivers/lanePolicy";
 import { createBody, type BodyState } from "../vehicle/dynamics";
 import { VEHICLES, type VehicleModel, type VehicleTypeId } from "../vehicle/types";
 import type { VehicleSpec } from "../scenario/types";
@@ -221,7 +222,10 @@ export class SimVehicle {
     this.lane = target;
     this.s = s;
     this.d = d;
-    this.laneChange = { offset: d, travelled: 0, distance: clamp(3.6 * this.speed, 11, 110) };
+    // Si queda poco carril se aprieta la maniobra, hasta unos 2,5 m/s² de aceleración lateral, para no acabarla en el cruce.
+    const left = target.path.length - s - this.model.length / 2;
+    const comfortable = laneChangeDistance(this.speed);
+    this.laneChange = { offset: d, travelled: 0, distance: Math.min(comfortable, Math.max(left, 8, 2.8 * this.speed)) };
     this.lastLaneChange = time;
   }
 
@@ -270,6 +274,9 @@ export class SimVehicle {
   }
 }
 
+/** Girar desde un carril que no es el del giro es el último recurso: antes compensa colocarse. */
+const dropCost = (c: Connector) => (!c.laneDrop ? 0 : c.turn === "straight" ? 0.3 : 3);
+
 /** Programación dinámica hacia atrás: cuántos cambios de carril exige cada carril de la ruta. */
 export function lanePlan(route: Edge[]): { cost: number[][]; through: number[][] } {
   const cost = route.map((e) => e.lanes.map(() => 0));
@@ -283,7 +290,7 @@ export function lanePlan(route: Edge[]): { cost: number[][]; through: number[][]
     through[i] = lanes.map((lane) =>
       lane.outgoing
         .filter((c) => c.to.edge === next)
-        .reduce((best, c) => Math.min(best, later * cost[i + 1][c.to.index] + (c.laneDrop ? 0.3 : 0)), Infinity),
+        .reduce((best, c) => Math.min(best, later * cost[i + 1][c.to.index] + dropCost(c)), Infinity),
     );
     cost[i] = lanes.map((_, l) => through[i].reduce((best, x, k) => Math.min(best, x + change * Math.abs(k - l)), Infinity));
   }

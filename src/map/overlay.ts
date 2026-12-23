@@ -4,6 +4,7 @@ import { routeBetween } from "../core/network/routing";
 import type { SignalState } from "../core/network/signals";
 import type { RoadNetwork } from "../core/network/types";
 import { blinker, braking, regulated, signalState, stopLine } from "../core/scene/controls";
+import { isParkingSign, SIGNS, type SignCode } from "../core/scene/signs";
 import type { VehicleSpec } from "../core/scenario/types";
 import type { Detector } from "../core/simulation/monitor";
 import type { SimVehicle } from "../core/simulation/vehicle";
@@ -15,6 +16,38 @@ const ACCENT = "#1457a8";
 /** El mismo en los carriles bici y en la calzada. */
 const BICYCLE_COLOR = "#0f766e";
 const SIGN_ZOOM = 15.6;
+/** Las demás señales son muchas: solo de cerca, y las de aparcar aún más cerca. */
+const ROAD_SIGN_ZOOM = 17;
+const PARKING_SIGN_ZOOM = 18.2;
+
+const images = new Map<string, { canvas: HTMLCanvasElement; side: number }>();
+/** Cada señal se dibuja una vez por tamaño y luego se copia. */
+function signImage(code: SignCode, scale: number) {
+  const px = Math.round(scale);
+  const key = `${code}|${px}|${devicePixelRatio}`;
+  let image = images.get(key);
+  if (!image) {
+    if (images.size > 400) images.clear();
+    const canvas = document.createElement("canvas");
+    const side = Math.ceil(px * 1.05);
+    canvas.width = canvas.height = side * devicePixelRatio;
+    const ctx = canvas.getContext("2d")!;
+    ctx.setTransform(px * devicePixelRatio, 0, 0, -px * devicePixelRatio, canvas.width / 2, canvas.height / 2);
+    SIGNS[code].layers.forEach(({ points, color }, i) => {
+      ctx.beginPath();
+      points.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (i) return;
+      ctx.lineWidth = 1 / px;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+    });
+    images.set(key, (image = { canvas, side }));
+  }
+  return image;
+}
 
 /** Transformación de metros locales a píxeles de pantalla (el mapa no se inclina). */
 interface View {
@@ -80,6 +113,7 @@ export class Overlay {
     if (selection?.kind === "vehicle") this.drawRoute(v, network, selection.id);
     if (v.zoom > SIGN_ZOOM - 1.2) this.drawControls(v, network, selection?.kind === "approach" ? selection.edgeId : null);
     if (v.zoom > SIGN_ZOOM - 0.6) this.drawCrosswalks(v, network);
+    if (v.zoom > ROAD_SIGN_ZOOM) this.drawSigns(v, network);
     this.drawDetectors(v, network, scenario.detectors ?? []);
     for (const vehicle of world.vehicles) {
       this.drawVehicle(v, vehicle, selection?.kind === "vehicle" && selection.id === vehicle.id);
@@ -229,6 +263,22 @@ export class Overlay {
       }
       if (state) this.signalIcon(p, size, state);
       else this.signIcon(p, size, control.kind as "yield" | "stop");
+    }
+  }
+
+  /** Señales verticales, siempre derechas aunque se gire el mapa. */
+  private drawSigns(v: View, net: RoadNetwork) {
+    const { ctx } = this;
+    const { clientWidth, clientHeight } = this.map.getContainer();
+    this.screen();
+    // En metros hasta un tamaño en el que se lea el dibujo.
+    const size = Math.min(34, Math.max(20, v.scale * 3)) / 0.6;
+    for (const sign of net.signs) {
+      if (v.zoom < PARKING_SIGN_ZOOM && isParkingSign(sign.code)) continue;
+      const p = toScreen(v, sign);
+      if (p.x < -20 || p.y < -20 || p.x > clientWidth + 20 || p.y > clientHeight + 20) continue;
+      const image = signImage(sign.code, size * 0.9);
+      ctx.drawImage(image.canvas, p.x - image.side / 2, p.y - image.side / 2, image.side, image.side);
     }
   }
 
