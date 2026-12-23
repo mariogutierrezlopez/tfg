@@ -8,7 +8,7 @@ export type InterventionCause = "leader" | "speed" | "lane-change" | HoldReason;
 export const CAUSE_LABEL: Record<InterventionCause, string> = {
   leader: "Vehículo delante", speed: "Exceso de velocidad", "lane-change": "Cambio de carril sin hueco",
   red: "Semáforo en rojo", yellow: "Semáforo en ámbar", stop: "Stop", yield: "Ceda el paso", occupied: "Cruce ocupado",
-  "blocked-exit": "Salida del cruce tapada", "lane-end": "Fin de carril",
+  "blocked-exit": "Salida del cruce tapada", "lane-end": "Fin de carril", pedestrian: "Peatón cruzando", cyclist: "Ciclista cruzando",
 };
 
 export interface SupervisedCommand {

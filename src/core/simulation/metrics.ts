@@ -1,5 +1,5 @@
 export type EventKind =
-  | "collision" | "red-light" | "stop-skipped" | "priority" | "gridlock" | "reroute" | "arrived";
+  | "collision" | "red-light" | "stop-skipped" | "priority" | "gridlock" | "reroute" | "arrived" | "run-over";
 
 export interface SimEvent {
   time: number;
@@ -14,6 +14,7 @@ export interface SimEvent {
 
 export const EVENT_LABEL: Record<EventKind, string> = {
   collision: "Colisión",
+  "run-over": "Atropello",
   "red-light": "Semáforo en rojo",
   "stop-skipped": "Stop no respetado",
   priority: "Prioridad no respetada",
@@ -23,7 +24,7 @@ export const EVENT_LABEL: Record<EventKind, string> = {
 };
 
 export const isInfraction = (k: EventKind) =>
-  k === "collision" || k === "red-light" || k === "stop-skipped" || k === "priority";
+  k === "collision" || k === "run-over" || k === "red-light" || k === "stop-skipped" || k === "priority";
 
 /** Acumulados de un vehículo, actualizados en cada decisión. */
 export class VehicleStats {

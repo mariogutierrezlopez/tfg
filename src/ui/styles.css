@@ -33,6 +33,8 @@ section + section { border-top: 1px solid var(--line); }
 section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 h2 { font-size: 14px; font-weight: 600; }
 .hint { font-size: 12.5px; color: var(--muted); }
+.assumption { padding-left: 9px; border-left: 3px solid #d9a441; font-size: 12.5px; color: var(--muted); }
+.assumption b { color: #7a5200; font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .row.tight { flex-wrap: nowrap; gap: 0; }
 .row:empty { display: none; }

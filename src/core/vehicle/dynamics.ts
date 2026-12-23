@@ -62,8 +62,12 @@ export function stepBody(
     if (b.vx < KINEMATIC_SPEED) {
       const beta = Math.atan((lr / m.wheelbase) * Math.tan(b.steer));
       // Converge al modelo cinemático sin saltos al cambiar de régimen.
-      const step = 0.5 * friction * G * h;
-      b.yawRate += clamp((b.vx * Math.sin(beta)) / lr - b.yawRate, -20 * h, 20 * h);
+      // El giro ya gasta parte del agarre: el deslizamiento solo dispone del resto.
+      const used = Math.abs(b.vx * b.yawRate) / (friction * G);
+      const step = clamp(1 - used, 0.1, 0.5) * friction * G * h;
+      // Con poca batalla el giro pedido puede superar el agarre también a baja velocidad.
+      const most = (friction * G) / Math.max(b.vx, 0.5);
+      b.yawRate += clamp(clamp((b.vx * Math.sin(beta)) / lr, -most, most) - b.yawRate, -20 * h, 20 * h);
       b.vy += clamp(b.vx * Math.tan(beta) - b.vy, -step, step);
       b.vx = Math.max(0, b.vx + b.accel * h);
     } else {

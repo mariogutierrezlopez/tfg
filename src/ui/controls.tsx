@@ -45,6 +45,11 @@ export function Slider({ label, value, min, max, step = 1, format, onChange }: {
   );
 }
 
+/** Marca lo que no sale de un dato. */
+export function Assumption({ children }: { children: string }) {
+  return <p className="assumption"><b>Supuesto</b> {children}</p>;
+}
+
 export function Segmented<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
 }) {

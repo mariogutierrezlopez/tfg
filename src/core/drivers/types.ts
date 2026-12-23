@@ -21,7 +21,7 @@ export interface SideLane {
   rear: Neighbour | null;
 }
 
-export type HoldReason = "red" | "yellow" | "stop" | "yield" | "occupied" | "blocked-exit" | "lane-end";
+export type HoldReason = "red" | "yellow" | "stop" | "yield" | "occupied" | "blocked-exit" | "lane-end" | "pedestrian" | "cyclist";
 
 /** Punto en el que las normas obligan a detenerse ahora mismo. */
 export interface Hold {

@@ -28,6 +28,22 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Qué enseñó.** La primera comparación dio 347 ayudas del supervisor para «Prudente», frente a 21 del normativo. El perfil de velocidad en curva supone una frenada que ese estilo no se permitía. Se corrigió el estilo y quedó una prueba.
 
+## Peatones y ciclistas
+
+**De dónde salen.** Los pasos son los nudos `crossing` de OpenStreetMap, y las vías ciclistas, las calles `cycleway` y las etiquetas `shared_lane` o `lane`. Un peatón o una bici de carril segregado recorre un trayecto propio que corta los carriles. En los ciclocarriles, la bici es un vehículo más, porque es así como circula: los coches la siguen o la adelantan. Los carriles bici pintados se tratan igual que los ciclocarriles.
+
+**Quién pasa.** Sin semáforo, el peatón y la bici tienen prioridad, y el coche cede si puede hacerlo sin frenar de golpe. El peatón solo sale si quien viene puede parar o no va a coincidir con él. Con semáforo, espera a que estén en rojo las fases que cruzan su paso de frente y le quede tiempo para llegar; quien gira le cede el paso. Alternativa descartada: un modelo de fuerzas sociales. Aporta realismo dentro de la acera, que aquí no se simula, y no cambia lo que ve el conductor.
+
+**La línea de detención se retrasa** hasta quedar antes del paso, y ningún coche para encima de uno si puede evitarlo.
+
+**Mismo tráfico con y sin peatones.** Usan un azar aparte, así que se puede medir su efecto sin que cambien los coches que llegan.
+
+**Conflicto con un peatón o ciclista:** llegar a su altura en menos de 1,5 s y necesitar además más de 3 m/s² para parar. Sin la segunda condición, cualquier frenada normal ante un paso contaría.
+
+**Supuestos.** Los peatones por hora los elige el usuario: no hay recuentos abiertos por cruce. Tampoco se publican los tiempos de los semáforos. Ambos llevan la etiqueta «Supuesto» en la interfaz.
+
+**Las llegadas hacen cola.** Antes, un coche que no cabía al entrar se perdía, y la demanda real quedaba por debajo de la pedida sin avisar. Ahora espera fuera y se muestra cuántos hay.
+
 ## Configuración
 
 No hay claves: OpenStreetMap, Overpass, Photon y OpenFreeMap son públicos. Las URL se pueden cambiar con variables `VITE_*` (ver `.env.example`). Esas variables acaban en el navegador, así que nunca deben contener secretos.

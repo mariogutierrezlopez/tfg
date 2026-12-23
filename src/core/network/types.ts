@@ -33,6 +33,8 @@ export interface Edge {
   headingIn: number;
   headingOut: number;
   turnLanes?: Turn[][];
+  /** Las bicis circulan por la calzada. */
+  bicycles: boolean;
 }
 
 /** Carril; el índice 0 es el de la derecha. */
@@ -44,6 +46,7 @@ export interface Lane {
   path: Polyline;
   outgoing: Connector[];
   incoming: Connector[];
+  crossings: PathCrossing[];
 }
 
 /** Trayectoria que une dos carriles a través de un cruce. */
@@ -57,6 +60,35 @@ export interface Connector {
   /** El carril desaparece y hay que incorporarse a otro. */
   laneDrop: boolean;
   conflicts: Conflict[];
+  crossings: PathCrossing[];
+}
+
+/** Punto en el que un carril o un giro corta un paso de peatones o una vía ciclista. */
+export interface PathCrossing {
+  path: VulnerablePath;
+  /** Posición en el carril o conector y en el trayecto del peatón o ciclista. */
+  s: number;
+  u: number;
+}
+
+/** Donde el peatón o el ciclista decide si cruza la calzada. */
+export interface Gate {
+  /** Borde en el que se espera y punto en el que se ha terminado de cruzar. */
+  u: number;
+  until: number;
+  /** Fases de los coches que deben estar en rojo; vacío si no hay semáforo. */
+  phases: { controllerId: string; phase: number }[];
+}
+
+/** Trayecto en un solo sentido: un paso de peatones o una vía ciclista. */
+export interface VulnerablePath {
+  id: string;
+  kind: "pedestrian" | "cyclist";
+  line: Polyline;
+  zones: { u: number; s: number; lane?: Lane; connector?: Connector }[];
+  gates: Gate[];
+  /** Falso si sus semáforos nunca dejan tiempo para cruzar o no toca la calzada. */
+  usable: boolean;
 }
 
 /** Zona en la que dos trayectorias de un cruce se pisan. */
@@ -106,6 +138,7 @@ export interface RoadNetwork {
   junctions: Map<string, Junction>;
   roundabouts: Map<string, Roundabout>;
   controllers: Map<string, SignalControllerSpec>;
+  vulnerable: VulnerablePath[];
 }
 
 /** Cambios del usuario sobre lo que dice OSM. */

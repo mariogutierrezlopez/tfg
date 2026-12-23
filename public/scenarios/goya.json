@@ -63,7 +63,9 @@
   "traffic": {
     "flow": 1500,
     "driver": "normative",
-    "maxVehicles": 80
+    "maxVehicles": 80,
+    "pedestrians": 1500,
+    "cyclists": 120
   },
   "weather": "dry",
   "seed": 1,

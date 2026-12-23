@@ -1,5 +1,5 @@
 import type { LngLat, Vec } from "../geometry/vector";
-import { dist } from "../geometry/vector";
+import { dist, wrapAngle } from "../geometry/vector";
 import type { Edge, Lane, RoadNetwork } from "./types";
 
 export interface LanePosition {
@@ -98,6 +98,22 @@ export function boundaryEdges(net: RoadNetwork): { entries: Edge[]; exits: Edge[
     }
   }
   return { entries, exits };
+}
+
+/** Recorridos de las bicis que comparten calzada: siguen el ciclocarril mientras continúe. */
+export function bicycleRoutes(net: RoadNetwork): Edge[][] {
+  const shared = [...net.edges.values()].filter((e) => e.bicycles && !e.roundaboutId);
+  const next = (e: Edge) => {
+    const options = successors(e).filter((x) => x.bicycles && !x.roundaboutId && !isUturn(e, x));
+    const turn = (x: Edge) => Math.abs(wrapAngle(x.headingIn - e.headingOut));
+    return options.sort((a, b) => turn(a) - turn(b))[0];
+  };
+  const fed = new Set(shared.map(next));
+  return shared.filter((e) => !fed.has(e)).map((start) => {
+    const route = [start];
+    for (let e = next(start); e && !route.includes(e); e = next(e)) route.push(e);
+    return route;
+  }).filter((r) => routeLength(r) > 80);
 }
 
 class MinHeap<T> {

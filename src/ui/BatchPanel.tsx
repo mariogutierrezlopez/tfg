@@ -8,7 +8,7 @@ import { decimal } from "./format";
 import { LuDownload } from "./icons";
 
 /** Las que resumen la comparación; el resto está en la tabla. */
-const CHARTED = ["meanSpeedKmh", "delayPerKm", "conflicts", "interventions", "gridlocks"];
+const CHARTED = ["meanSpeedKmh", "delayPerKm", "conflicts", "pedestrianConflicts", "cyclistConflicts", "interventions", "gridlocks"];
 
 export function BatchPanel() {
   const { drivers, batch, runBatch, cancelCompare } = useApp();

@@ -63,11 +63,15 @@ export const METRICS: MetricInfo[] = [
   { key: "stopsPerVehicle", label: "Paradas por vehículo", unit: "", digits: 1, better: "low" },
   { key: "signalWait", label: "Espera en semáforo", unit: "s", digits: 0, better: "low" },
   { key: "conflicts", label: "Conflictos", unit: "", digits: 0, better: "low" },
+  { key: "pedestrianConflicts", label: "Conflictos con peatones", unit: "", digits: 0, better: "low" },
+  { key: "cyclistConflicts", label: "Conflictos con ciclistas", unit: "", digits: 0, better: "low" },
+  { key: "vulnerableHits", label: "Atropellos", unit: "", digits: 1, better: "low" },
+  { key: "pedestrianWait", label: "Espera de los peatones", unit: "s", digits: 0, better: "low" },
   { key: "collisions", label: "Choques", unit: "", digits: 1, better: "low" },
   { key: "infractions", label: "Infracciones", unit: "", digits: 1, better: "low" },
   { key: "interventions", label: "Ayudas del supervisor", unit: "", digits: 0, better: "low" },
   { key: "gridlocks", label: "Bloqueos", unit: "", digits: 1, better: "low" },
-  { key: "unserved", label: "Sin poder entrar", unit: "veh", digits: 0, better: "low" },
+  { key: "waiting", label: "Esperan para entrar", unit: "veh", digits: 0, better: "low" },
 ];
 
 export interface Statistic {

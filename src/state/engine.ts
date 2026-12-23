@@ -4,6 +4,7 @@ import { lerp, wrapAngle } from "../core/geometry/vector";
 import type { RoadNetwork } from "../core/network/types";
 import type { Scenario } from "../core/scenario/types";
 import type { SimVehicle } from "../core/simulation/vehicle";
+import { VulnerableTraffic } from "../core/simulation/vulnerable";
 import { DECISION_DT, World } from "../core/simulation/world";
 
 export interface Pose {
@@ -107,6 +108,12 @@ export class Engine {
       this.accumulator = DECISION_DT;
       this.busy = false;
     }
+  }
+
+  /** Peatones y ciclistas, con la posición suavizada. */
+  vulnerable() {
+    const t = Math.min(1, this.accumulator / DECISION_DT);
+    return (this.world?.vulnerable.users ?? []).map((user) => ({ user, pose: VulnerableTraffic.pose(user, t) }));
   }
 
   /** Posición suavizada para dibujar. */

@@ -5,6 +5,7 @@ import type { Connector, Lane, RoadNetwork } from "../network/types";
 import type { Hold, HoldReason, Neighbour, Observation, SideLane } from "../drivers/types";
 import { Polyline } from "../geometry/polyline";
 import { overlaps, predictCorners, type SimVehicle } from "./vehicle";
+import { travelTime, type VulnerableTraffic } from "./vulnerable";
 
 /** Vehículo que va a pasar, o está pasando, por un conector. */
 interface Approach {
@@ -71,6 +72,11 @@ export function findLeader(v: SimVehicle, vehicles: SimVehicle[]): Neighbour | n
       const q = line.project(tail, s);
       if (q.s <= s + v.model.length / 2 || Math.abs(q.d) > (v.model.width + u.model.width) / 2 + 0.15) continue;
       gap = q.s - s - v.model.length / 2;
+    } else if (u.connector) {
+      // Al girar, la zaga queda más atrás de lo que dice el centro.
+      const l = u.model.length / 2;
+      const q = line.project({ x: u.body.x - Math.cos(u.body.heading) * l, y: u.body.y - Math.sin(u.body.heading) * l }, s);
+      if (Math.abs(q.d) < (v.model.width + u.model.width) / 2) gap = Math.min(gap, q.s - s - v.model.length / 2);
     }
     if (!best || gap < best.gap) {
       best = {
@@ -116,15 +122,6 @@ function extendLane(lane: Lane, v: SimVehicle): Polyline {
     if (next) points.push(...next.path.points, ...next.to.path.points);
   }
   return new Polyline(points);
-}
-
-/** Segundos en recorrer `d` acelerando con suavidad desde la velocidad actual. */
-function travelTime(d: number, speed: number, accel: number, limit: number): number {
-  if (d <= 0) return 0;
-  const v = Math.min(speed, limit);
-  const toLimit = (limit * limit - v * v) / (2 * accel);
-  if (d <= toLimit) return (Math.sqrt(v * v + 2 * accel * d) - v) / accel;
-  return (limit - v) / accel + (d - toLimit) / limit;
 }
 
 interface Conflicted {
@@ -206,15 +203,17 @@ function insideJunction(v: SimVehicle, approaches: ApproachMap): Hold | null {
  * vehículos 2 s y, si van a tocarse, frena el que lleva al otro por delante.
  */
 function imminentContact(v: SimVehicle, vehicles: SimVehicle[], leaderId?: string): Hold | null {
-  if (v.speed < 0.5) return null;
   for (const u of vehicles) {
-    if (u === v || u.id === leaderId || u.speed < 0.5 || dist(u.body, v.body) > 35 || !v.mayMeet(u)) continue;
+    if (u === v || u.id === leaderId || dist(u.body, v.body) > 35 || !v.mayMeet(u)) continue;
     const bearing = (a: SimVehicle, b: SimVehicle) =>
       Math.abs(wrapAngle(Math.atan2(b.body.y - a.body.y, b.body.x - a.body.x) - a.body.heading));
-    const [mine, theirs] = [bearing(v, u), bearing(u, v)];
+    // Un vehículo parado no puede apartarse: un autobús que gira debe ver que lo rozaría.
+    const still = u.speed < 0.5;
+    if (v.speed < 0.5 && !still) continue;
+    const [mine, theirs] = still ? [bearing(v, u), Math.PI] : [bearing(v, u), bearing(u, v)];
     if (mine > theirs + 1e-6 || (Math.abs(mine - theirs) <= 1e-6 && v.id < u.id)) continue;
     for (let t = 0.4; t <= 2; t += 0.4) {
-      if (!overlaps(predictCorners(v, t, 0.15), predictCorners(u, t, 0.15))) continue;
+      if (!overlaps(predictCorners(v, t, still ? 0 : 0.15, Math.max(v.speed, 1)), predictCorners(u, t, still ? 0 : 0.15))) continue;
       return { distance: Math.max(0, v.speed * (t - 0.4) - 1), reason: "occupied", vehicleId: u.id };
     }
   }
@@ -223,7 +222,7 @@ function imminentContact(v: SimVehicle, vehicles: SimVehicle[], leaderId?: strin
 
 export function perceive(
   v: SimVehicle, vehicles: SimVehicle[], approaches: ApproachMap, net: RoadNetwork,
-  time: number, friction: number, speedFactor: number,
+  time: number, friction: number, speedFactor: number, vulnerable?: VulnerableTraffic,
 ): Observation {
   const { ahead, body, model } = v;
   const speed = body.vx;
@@ -303,6 +302,8 @@ export function perceive(
   for (const extra of [insideJunction(v, approaches), imminentContact(v, vehicles, leader?.id)]) {
     if (extra && (!hold || extra.distance < hold.distance)) hold = extra;
   }
+
+  if (vulnerable) hold = vulnerable.hold(v, hold, leader);
 
   const { shift, distance: shiftDistance } = v.routeShift();
   if (ahead.deadEnd) {

@@ -86,10 +86,12 @@ export class Overlay {
 
     if (selection?.kind === "vehicle") this.drawRoute(v, network, selection.id);
     if (v.zoom > SIGN_ZOOM - 1.2) this.drawControls(v, network, selection?.kind === "approach" ? selection.edgeId : null);
+    if (v.zoom > SIGN_ZOOM - 0.6) this.drawCrosswalks(v, network);
     this.drawDetectors(v, network, scenario.detectors ?? []);
     for (const vehicle of world.vehicles) {
       this.drawVehicle(v, vehicle, selection?.kind === "vehicle" && selection.id === vehicle.id);
     }
+    this.drawVulnerable(v);
     if (tool.kind === "add-vehicle") {
       if (tool.origin) this.pin(toScreen(v, network.projection.toLocal(tool.origin)), "A");
       if (this.hover) this.pin(this.hover, tool.origin ? "B" : "A", 0.55);
@@ -128,6 +130,46 @@ export class Overlay {
     if (spec) {
       if (!live) this.pin(toScreen(v, net.projection.toLocal(spec.origin)), "A");
       this.pin(toScreen(v, net.projection.toLocal(spec.destination)), "B");
+    }
+  }
+
+  /** Franjas de los pasos de peatones y trazado de las vías ciclistas. */
+  private drawCrosswalks(v: View, net: RoadNetwork) {
+    const { ctx } = this;
+    this.local(v);
+    for (const p of net.vulnerable) {
+      if (!p.usable || (p.kind === "pedestrian" && p.id.endsWith("b"))) continue;
+      const { points } = p.line;
+      ctx.beginPath();
+      points.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      if (p.kind === "pedestrian") {
+        ctx.setLineDash([0.5, 0.5]);
+        ctx.lineDashOffset = -0.8;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(255,255,255,.95)";
+      } else {
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = "rgba(15,118,110,.28)";
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+
+  private drawVulnerable(v: View) {
+    const { ctx } = this;
+    this.local(v);
+    for (const { user, pose } of engine.vulnerable()) {
+      ctx.fillStyle = user.kind === "pedestrian" ? "#b4236b" : "#0f766e";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1 / v.scale;
+      ctx.beginPath();
+      if (user.kind === "pedestrian") ctx.arc(pose.x, pose.y, Math.max(0.35, 3.2 / v.scale), 0, 2 * Math.PI);
+      else ctx.ellipse(pose.x, pose.y, Math.max(0.9, 4 / v.scale), Math.max(0.35, 1.8 / v.scale), pose.heading, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
@@ -272,7 +314,7 @@ export class Overlay {
     ctx.lineWidth = 0.08;
     ctx.strokeStyle = "rgba(20,30,40,.55)";
     ctx.stroke();
-    if (model.id !== "motorcycle") {
+    if (model.length > 3) {
       ctx.fillStyle = "rgba(18,26,36,.6)";
       const long = model.length > 7;
       ctx.beginPath();

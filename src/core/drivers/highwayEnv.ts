@@ -59,6 +59,8 @@ export class HighwayEnvDriver implements Driver {
 
   private mobil(o: Observation, side: SideLane, dir: -1 | 1, target: number): boolean {
     if (!side.exists) return false;
+    // Como el original: en el carril que pide la ruta, no se sale de él.
+    if (o.routeShift === 0 && side.offRoute) return false;
     const p = HIGHWAY_ENV;
     if (side.rear) {
       const imposed = highwayEnvAcceleration(side.rear.speed, o.speedLimit, {

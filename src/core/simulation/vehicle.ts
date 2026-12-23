@@ -288,9 +288,9 @@ export class SimVehicle {
 }
 
 /** Rectángulo que ocuparía el vehículo dentro de `t` segundos si no cambia de velocidad. */
-export function predictCorners(v: SimVehicle, t: number, margin = 0): Vec[] {
+export function predictCorners(v: SimVehicle, t: number, margin = 0, speed = v.speed): Vec[] {
   const now = v.ahead.line.at(v.ahead.s);
-  const then = v.ahead.line.at(v.ahead.s + v.speed * t);
+  const then = v.ahead.line.at(v.ahead.s + speed * t);
   const offset = v.d * Math.max(0, 1 - t);
   const heading = then.heading + wrapAngle(v.body.heading - now.heading) * Math.max(0, 1 - t);
   return corners(

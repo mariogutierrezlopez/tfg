@@ -2,6 +2,7 @@ import type { LngLat } from "../geometry/vector";
 import { nearestLanes } from "../network/routing";
 import type { RoadNetwork } from "../network/types";
 import type { InterventionCause } from "./supervisor";
+import type { VulnerableUser } from "./vulnerable";
 import { overlaps, predictCorners, type SimVehicle } from "./vehicle";
 import { dist } from "../geometry/vector";
 
@@ -58,8 +59,15 @@ export interface TrafficMetrics {
   blockedNow: number;
   /** Mayor número de bloqueados a la vez. */
   blockedPeak: number;
-  /** Vehículos que querían entrar y no cabían. */
-  unserved: number;
+  /** Vehículos que esperan fuera porque su calle de entrada está llena. */
+  waiting: number;
+  /** Peatones que han terminado de cruzar y lo que esperaron de media en el bordillo, s. */
+  pedestrians: number;
+  pedestrianWait: number | null;
+  pedestrianConflicts: number;
+  cyclistConflicts: number;
+  /** Atropellos y choques con ciclistas; los segundos también cuentan como choque. */
+  vulnerableHits: number;
   detectors: DetectorReading[];
 }
 
@@ -102,11 +110,15 @@ export class TrafficMonitor {
   private causes: Partial<Record<InterventionCause, number>> = {};
   private blockedPeak = 0;
   private blockedNow = 0;
+  private walkers = { count: 0, wait: 0 };
+  private pedestrianConflicts = 0;
+  private cyclistConflicts = 0;
+  vulnerableHits = 0;
   conflicts = 0;
   collisions = 0;
   infractions = 0;
   gridlocks = 0;
-  unserved = 0;
+  waiting = 0;
 
   constructor(private readonly detectors: readonly Detector[] = []) {}
 
@@ -117,7 +129,9 @@ export class TrafficMonitor {
     this.stops = this.waits = this.waitTime = 0;
     this.trips = { count: 0, time: 0, delay: 0 };
     this.causes = {};
-    this.conflicts = this.collisions = this.infractions = this.gridlocks = this.unserved = 0;
+    this.walkers = { count: 0, wait: 0 };
+    this.vulnerableHits = this.pedestrianConflicts = this.cyclistConflicts = 0;
+    this.conflicts = this.collisions = this.infractions = this.gridlocks = 0;
     this.blockedPeak = this.blockedNow;
     this.seen = new Set();
     this.counts.clear();
@@ -140,6 +154,18 @@ export class TrafficMonitor {
 
   intervention(cause: InterventionCause) {
     this.causes[cause] = (this.causes[cause] ?? 0) + 1;
+  }
+
+  crossed(user: VulnerableUser) {
+    if (user.kind !== "pedestrian") return;
+    this.walkers.count++;
+    this.walkers.wait += user.waited;
+  }
+
+  vulnerableConflict(vehicleId: string, user: VulnerableUser) {
+    if (!this.isNew(vehicleId, user.id)) return;
+    if (user.kind === "pedestrian") this.pedestrianConflicts++;
+    else this.cyclistConflicts++;
   }
 
   /** Se llama tras cada decisión, con las observaciones ya al día. */
@@ -203,26 +229,32 @@ export class TrafficMonitor {
     const leader = v.observation!.leader;
     if (leader && byId.get(leader.id)?.crashedAt === -1) {
       const closing = v.speed - leader.speed;
-      if (closing > 0.5 && leader.gap / closing < CONFLICT_TTC) this.conflict(v.id, leader.id);
+      if (closing > 0.5 && leader.gap / closing < CONFLICT_TTC) this.conflict(v, byId.get(leader.id)!);
     }
     for (const u of vehicles) {
       // Cada pareja una sola vez; a los que se siguen ya los cubre el líder.
-      if (u.id <= v.id || u.crashedAt >= 0 || u.id === leader?.id || u.observation?.leader?.id === v.id) continue;
+      if ((this.tracks.has(u.id) && u.id <= v.id) || u.crashedAt >= 0 || u.id === leader?.id || u.observation?.leader?.id === v.id) continue;
       if (v.speed + u.speed < 3 || dist(v.body, u.body) > (v.speed + u.speed) * CONFLICT_TTC + 8) continue;
       if (!v.mayMeet(u)) continue;
       for (let t = 0.5; t <= CONFLICT_TTC; t += 0.5) {
         if (!overlaps(predictCorners(v, t), predictCorners(u, t))) continue;
-        this.conflict(v.id, u.id);
+        this.conflict(v, u);
         break;
       }
     }
   }
 
-  private conflict(a: string, b: string) {
+  private conflict(a: SimVehicle, b: SimVehicle) {
+    if (!this.isNew(a.id, b.id)) return;
+    if (a.model.id === "bicycle" || b.model.id === "bicycle") this.cyclistConflicts++;
+    else this.conflicts++;
+  }
+
+  private isNew(a: string, b: string): boolean {
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
     const last = this.pairs.get(key);
-    if (last === undefined || this.now - last > CONFLICT_REARM) this.conflicts++;
     this.pairs.set(key, this.now);
+    return last === undefined || this.now - last > CONFLICT_REARM;
   }
 
   metrics(): TrafficMetrics {
@@ -237,7 +269,9 @@ export class TrafficMonitor {
       stopsPerVehicle: per(this.stops, this.seen.size), signalWait: per(this.waitTime, this.waits),
       conflicts: this.conflicts, collisions: this.collisions, infractions: this.infractions,
       interventions, interventionCauses: { ...this.causes },
-      gridlocks: this.gridlocks, blockedNow: this.blockedNow, blockedPeak: this.blockedPeak, unserved: this.unserved,
+      gridlocks: this.gridlocks, blockedNow: this.blockedNow, blockedPeak: this.blockedPeak, waiting: this.waiting,
+      pedestrians: this.walkers.count, pedestrianWait: per(this.walkers.wait, this.walkers.count),
+      pedestrianConflicts: this.pedestrianConflicts, cyclistConflicts: this.cyclistConflicts, vulnerableHits: this.vulnerableHits,
       detectors: this.detectors.map(({ id, name }) => {
         const c = this.counts.get(id);
         return {

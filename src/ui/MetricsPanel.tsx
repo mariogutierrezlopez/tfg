@@ -47,6 +47,8 @@ export function MetricsPanel() {
           <div><dt>Retraso por km</dt><dd>{value(m.delayPerKm, "s")}</dd></div>
           <div><dt>Paradas por vehículo</dt><dd>{value(m.stopsPerVehicle, "", 1)}</dd></div>
           <div><dt>Espera media en semáforo</dt><dd>{value(m.signalWait, "s")}</dd></div>
+          <div><dt>Peatones que han cruzado</dt><dd>{m.pedestrians}</dd></div>
+          <div><dt>Espera media de un peatón</dt><dd>{value(m.pedestrianWait, "s")}</dd></div>
         </dl>
         <p className="hint">El retraso es el tiempo perdido frente a hacer el mismo viaje sin nadie delante ni señales.</p>
       </section>
@@ -57,9 +59,9 @@ export function MetricsPanel() {
           <div><dt>Bloqueados ahora</dt><dd className={m.blockedNow ? "bad" : ""}>{m.blockedNow}</dd></div>
           <div><dt>Máximo a la vez</dt><dd>{m.blockedPeak}</dd></div>
           <div><dt>Retirados para deshacerlo</dt><dd className={m.gridlocks ? "bad" : ""}>{m.gridlocks}</dd></div>
-          <div><dt>No pudieron entrar</dt><dd className={m.unserved ? "bad" : ""}>{m.unserved}</dd></div>
+          <div><dt>Esperan para entrar</dt><dd className={m.waiting > 5 ? "bad" : ""}>{m.waiting}</dd></div>
         </dl>
-        <p className="hint">Si estos números crecen, la zona no absorbe la intensidad pedida y el resto de medidas pierde validez.</p>
+        <p className="hint">Si estos números no dejan de crecer, la zona no absorbe la intensidad pedida y el resto de medidas pierde validez.</p>
       </section>
 
       <section>
@@ -68,8 +70,11 @@ export function MetricsPanel() {
           <div><dt>Choques</dt><dd className={m.collisions ? "bad" : ""}>{m.collisions}</dd></div>
           <div><dt>Conflictos</dt><dd>{m.conflicts}</dd></div>
           <div><dt>Infracciones</dt><dd>{m.infractions}</dd></div>
+          <div><dt>Conflictos con peatones</dt><dd>{m.pedestrianConflicts}</dd></div>
+          <div><dt>Conflictos con ciclistas</dt><dd>{m.cyclistConflicts}</dd></div>
+          <div><dt>Atropellos</dt><dd className={m.vulnerableHits ? "bad" : ""}>{m.vulnerableHits}</dd></div>
           <div><dt>Ayudas del supervisor</dt><dd>{m.interventions}</dd></div>
-          {causes.slice(0, 5).map(([cause, n]) => <div key={cause} className="sub"><dt>{CAUSE_LABEL[cause]}</dt><dd>{n}</dd></div>)}
+          {causes.slice(0, 6).map(([cause, n]) => <div key={cause} className="sub"><dt>{CAUSE_LABEL[cause]}</dt><dd>{n}</dd></div>)}
         </dl>
         <p className="hint">Hay conflicto cuando dos vehículos chocarían en menos de {decimal(CONFLICT_TTC)} s si nadie reaccionara.</p>
       </section>

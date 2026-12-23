@@ -11,7 +11,7 @@ export function emptyScenario(extract: OsmExtract, name: string): Scenario {
   return {
     format: "tfg-sim/scenario@1", id: `zona-${Date.now()}`, name, description: "",
     network: { extract }, overrides: {}, vehicles: [],
-    traffic: { flow: 600, driver: "normative", maxVehicles: 80 }, weather: "dry", seed: 1,
+    traffic: { flow: 600, driver: "normative", maxVehicles: 80, pedestrians: 600, cyclists: 60 }, weather: "dry", seed: 1,
   };
 }
 
@@ -50,6 +50,8 @@ export function parseScenario(json: unknown): Scenario {
       flow: Math.min(6000, Math.max(0, Number(s.traffic?.flow) || 0)),
       driver: String(s.traffic?.driver ?? "normative"),
       maxVehicles: Math.min(200, Math.max(1, Number(s.traffic?.maxVehicles) || 80)),
+      pedestrians: Math.min(6000, Math.max(0, Number(s.traffic?.pedestrians) || 0)),
+      cyclists: Math.min(1000, Math.max(0, Number(s.traffic?.cyclists) || 0)),
       supervised: s.traffic?.supervised === false ? false : undefined,
     },
     weather: s.weather && s.weather in WEATHER ? s.weather : "dry",

@@ -22,6 +22,8 @@ export const HOLD_LABEL: Record<HoldReason, string> = {
   yield: "Cede el paso",
   occupied: "Cruce ocupado",
   "blocked-exit": "No bloquea el cruce",
+  pedestrian: "Cede el paso a un peatón",
+  cyclist: "Cede el paso a un ciclista",
   "lane-end": "Busca hueco para cambiar de carril",
 };
 

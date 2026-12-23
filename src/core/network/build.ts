@@ -2,8 +2,9 @@ import { connectPoses, cornerOf, Polyline, turnaround } from "../geometry/polyli
 import { Projection } from "../geometry/projection";
 import { clamp, dist, wrapAngle, type LngLat, type Vec } from "../geometry/vector";
 import { bboxCenter, type OsmExtract } from "./osm";
+import { addVulnerablePaths, isCrossingNode } from "./crossings";
 import { buildSignals } from "./signals";
-import { isOneway, isRoundabout, laneCounts, parseTurnLanes, roadRank, speedLimit } from "./tags";
+import { allowsBicycles, isOneway, isRoundabout, laneCounts, parseTurnLanes, roadRank, speedLimit } from "./tags";
 import type {
   ApproachControl, Connector, ControlKind, Edge, Junction, Lane, NetworkOverrides, RoadNetwork, Roundabout, Turn,
 } from "./types";
@@ -13,6 +14,10 @@ const LANE_WIDTH = 3.3;
 const CONTROL_REACH = 40;
 /** Retranqueo de la línea de detención: deja sitio al paso de peatones y al radio de giro. */
 const CORNER = 4;
+/** Del centro de un paso de peatones a la línea de detención, m. */
+const CROSSWALK = 3;
+/** Un paso a esta distancia o menos de la línea se cruza con el mismo semáforo. */
+const CROSSWALK_REACH = 10;
 const TURN_RADIUS = 7;
 const OSM_CONTROL: Record<string, ControlKind> = { traffic_signals: "signal", stop: "stop", give_way: "yield" };
 
@@ -23,6 +28,8 @@ interface Draft {
   osmTo: string;
   center: Polyline;
   halfWidth: number;
+  /** Pasos de peatones, como distancia sobre `center`. */
+  crossings: number[];
 }
 
 /** Los nudos unidos por un tramo más corto que esto forman un único cruce. */
@@ -70,11 +77,13 @@ export function buildNetwork(osm: OsmExtract, overrides: NetworkOverrides = {}):
           control: controls.get(id) ?? { kind: "none", source: "inferred" },
           headingIn: 0, headingOut: 0,
           turnLanes: parseTurnLanes(turnRaw, n),
+          bicycles: allowsBicycles(way.tags, dir),
         };
-        all.push({ edge, osmFrom: from, osmTo: to, center, halfWidth: half });
+        all.push({ edge, osmFrom: from, osmTo: to, center, halfWidth: half,
+          crossings: nodeIds.filter((k) => isCrossingNode(nodes.get(k)!.tags)).map((k) => center.project(nodes.get(k)!.p).s) });
         for (let k = 0; k < n; k++) {
           edge.lanes.push({
-            id: `${id}#${k}`, edge, index: k, width: LANE_WIDTH, path: center, outgoing: [], incoming: [],
+            id: `${id}#${k}`, edge, index: k, width: LANE_WIDTH, path: center, outgoing: [], incoming: [], crossings: [],
           });
         }
       };
@@ -130,13 +139,18 @@ export function buildNetwork(osm: OsmExtract, overrides: NetworkOverrides = {}):
   const controllers = buildSignals(edges, junctions, overrides.timings ?? {});
 
   const [s, w, n, e] = osm.bbox;
-  return {
+  const network: RoadNetwork = {
     projection,
     bounds: [[w, s] as LngLat, [e, n] as LngLat],
     edges,
     lanes: [...edges.values()].flatMap((edge) => edge.lanes),
-    junctions, roundabouts, controllers,
+    junctions, roundabouts, controllers, vulnerable: [],
   };
+  addVulnerablePaths(network, osm, nodes, ways, (way) => {
+    const { forward, backward } = laneCounts(way.tags, isOneway(way.tags) !== 0);
+    return ((forward + backward) * LANE_WIDTH) / 2;
+  }, members);
+  return network;
 }
 
 type Way = OsmExtract["ways"][number];
@@ -258,10 +272,16 @@ function layLanes(drafts: Draft[], junctions: Map<string, Junction>) {
     return Math.min(trim, 38, length * 0.42);
   };
 
-  for (const { edge, center, halfWidth } of drafts) {
-    const from = trimAt(edge.from, center.at(Math.min(4, center.length / 2)).heading, halfWidth, center.length);
+  for (const { edge, center, halfWidth, crossings } of drafts) {
+    let from = trimAt(edge.from, center.at(Math.min(4, center.length / 2)).heading, halfWidth, center.length);
     const endHeading = wrapAngle(center.at(Math.max(center.length - 4, center.length / 2)).heading + Math.PI);
-    const to = trimAt(edge.to, endHeading, halfWidth, center.length);
+    let to = trimAt(edge.to, endHeading, halfWidth, center.length);
+    // La línea de detención va antes del paso de peatones, y la salida del cruce, después.
+    for (const c of crossings) {
+      const left = center.length - c;
+      if (left < to + CROSSWALK_REACH && left + CROSSWALK < center.length * 0.42) to = Math.max(to, left + CROSSWALK);
+      if (c < from + 2 && c + CROSSWALK < center.length * 0.42) from = Math.max(from, c + CROSSWALK);
+    }
     const base = center.smooth().slice(from, center.length - to);
     for (const lane of edge.lanes) {
       // La calzada va centrada en la línea de OSM; el carril 0 es el del borde derecho.
@@ -524,7 +544,7 @@ function addConnector(j: Junction, from: Lane, to: Lane, turn: Turn, laneDrop: b
   if (from.outgoing.some((c) => c.id === id)) return;
   const [a, b] = [from.path.at(from.path.length), to.path.at(0)];
   const path = turn === "uturn" ? turnaround(a, b) : connectPoses(a, b);
-  const connector: Connector = { id, nodeId: j.id, from, to, turn, path, laneDrop, conflicts: [] };
+  const connector: Connector = { id, nodeId: j.id, from, to, turn, path, laneDrop, conflicts: [], crossings: [] };
   from.outgoing.push(connector);
   to.incoming.push(connector);
   j.connectors.push(connector);

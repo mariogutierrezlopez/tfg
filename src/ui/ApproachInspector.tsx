@@ -4,7 +4,7 @@ import type { ControlKind, SignalControllerSpec } from "../core/network/types";
 import { SIGNAL_COLOR } from "../map/overlay";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
-import { Button, IconButton, Segmented, Slider } from "./controls";
+import { Assumption, Button, IconButton, Segmented, Slider } from "./controls";
 import { LuX } from "./icons";
 
 const SOURCE = {
@@ -48,6 +48,7 @@ export function ApproachInspector({ edgeId }: { edgeId: string }) {
         <section>
           <h2>Semáforo</h2>
           <p className="status"><i style={{ background: SIGNAL_COLOR[live.state] }} aria-hidden />{STATE[live.state]}, cambia en {Math.ceil(live.remaining)} s</p>
+          {!scenario.overrides.timings?.[controller.id] && <Assumption>OpenStreetMap no publica los tiempos de los semáforos. Estos son valores típicos.</Assumption>}
           <Timings key={`${controller.id} ${control.phase} ${controller.timing.green}`} controller={controller} own={control.phase!} />
         </section>
       )}

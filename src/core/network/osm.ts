@@ -7,6 +7,8 @@ export interface OsmExtract {
   bbox: [number, number, number, number];
   nodes: { id: number; lat: number; lon: number; tags?: Record<string, string> }[];
   ways: { id: number; nodes: number[]; tags: Record<string, string> }[];
+  /** Vías ciclistas segregadas; no están en los extractos antiguos. */
+  cycleways?: { id: number; nodes: number[]; tags: Record<string, string> }[];
   restrictions: { kind: string; from: number; via: number; to: number }[];
 }
 
@@ -17,13 +19,13 @@ const DRIVABLE =
 const WAY_TAGS = [
   "highway", "name", "ref", "oneway", "junction", "maxspeed", "maxspeed:forward", "maxspeed:backward",
   "lanes", "lanes:forward", "lanes:backward", "turn:lanes", "turn:lanes:forward", "turn:lanes:backward",
-  "width", "layer",
+  "width", "layer", "cycleway", "cycleway:both", "cycleway:right", "cycleway:left",
 ];
-const NODE_TAGS = ["highway", "direction", "traffic_signals:direction", "stop"];
+const NODE_TAGS = ["highway", "direction", "traffic_signals:direction", "stop", "crossing", "crossing:signals"];
 
 export function overpassQuery([s, w, n, e]: OsmExtract["bbox"]): string {
   return (
-    `[out:json][timeout:60];way["highway"~"^(${DRIVABLE})$"](${s},${w},${n},${e})->.w;` +
+    `[out:json][timeout:60];(way["highway"~"^(${DRIVABLE})$"](${s},${w},${n},${e});way["highway"="cycleway"](${s},${w},${n},${e});)->.w;` +
     `.w out body qt;node(w.w);out body qt;rel(bw.w)["type"="restriction"];out body qt;`
   );
 }
@@ -48,15 +50,16 @@ export function extractFromOverpass(
   response: { elements: OverpassElement[] },
   bbox: OsmExtract["bbox"],
 ): OsmExtract {
-  const extract: OsmExtract = { format: "tfg-sim/osm@1", bbox, nodes: [], ways: [], restrictions: [] };
+  const extract: OsmExtract = { format: "tfg-sim/osm@1", bbox, nodes: [], ways: [], cycleways: [], restrictions: [] };
   for (const el of response.elements) {
     if (el.type === "node") {
       const tags = pick(el.tags, NODE_TAGS);
-      const relevant = ["traffic_signals", "stop", "give_way"].includes(tags.highway);
+      const relevant = ["traffic_signals", "stop", "give_way", "crossing"].includes(tags.highway);
       extract.nodes.push({ id: el.id, lat: el.lat!, lon: el.lon!, ...(relevant && { tags }) });
     } else if (el.type === "way") {
       if (el.tags?.area === "yes" || el.tags?.access === "no") continue;
-      extract.ways.push({ id: el.id, nodes: el.nodes!, tags: pick(el.tags, WAY_TAGS) });
+      const list = el.tags?.highway === "cycleway" ? extract.cycleways! : extract.ways;
+      list.push({ id: el.id, nodes: el.nodes!, tags: pick(el.tags, WAY_TAGS) });
     } else {
       const member = (role: string, type: string) =>
         el.members?.find((m) => m.role === role && m.type === type)?.ref;

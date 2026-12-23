@@ -76,7 +76,7 @@ describe("redes ONNX", () => {
     const registry = new DriverRegistry();
     registry.add(onnxDefinition("red", model));
     const w = gallery("goya", drivenBy("goya", "red"), registry);
-    while (w.time < 400 && !w.done) await w.tick();
+    while (w.time < 600 && !w.done) await w.tick();
     expect(w.finished.map((v) => v.arrived)).toEqual([true, true, true]);
     expect(w.finished.reduce((n, v) => n + v.stats.infractions, 0)).toBe(0);
   });

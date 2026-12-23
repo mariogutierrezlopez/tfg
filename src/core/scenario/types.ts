@@ -26,6 +26,9 @@ export interface TrafficSpec {
   flow: number;
   driver: string;
   maxVehicles: number;
+  /** Peatones y ciclistas por hora en toda la zona. Son un supuesto: no hay recuentos abiertos por cruce. */
+  pedestrians?: number;
+  cyclists?: number;
   /** Si es false, el tráfico conduce sin supervisor. Por defecto, true. */
   supervised?: boolean;
 }

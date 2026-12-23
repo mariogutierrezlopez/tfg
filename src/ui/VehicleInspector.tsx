@@ -10,6 +10,7 @@ import { LineChart } from "./LineChart";
 
 const HOLD: Record<HoldReason, string> = {
   red: "Semáforo en rojo", yellow: "Semáforo en ámbar", stop: "Stop: detención obligatoria", yield: "Cede el paso",
+  pedestrian: "Cede el paso a un peatón", cyclist: "Cede el paso a un ciclista",
   occupied: "Cruce ocupado", "blocked-exit": "No invade el cruce: salida llena", "lane-end": "Busca hueco para cambiar de carril",
 };
 

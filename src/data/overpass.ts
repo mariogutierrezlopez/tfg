@@ -25,7 +25,8 @@ export function limitArea([s, w, n, e]: Bbox): Bbox {
 
 /** Calles de una zona, de la caché local si ya se descargaron hace poco. */
 export async function loadArea(bbox: Bbox): Promise<OsmExtract> {
-  const key = bbox.join(",");
+  // El prefijo cambia cuando el extracto trae datos nuevos (v2: pasos y vías ciclistas).
+  const key = `v2:${bbox.join(",")}`;
   const cached = await storage.get<{ savedAt: number; extract: OsmExtract }>("areas", key);
   if (cached && Date.now() - cached.savedAt < MAX_AGE) return cached.extract;
   try {

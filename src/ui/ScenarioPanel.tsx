@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { bicycleRoutes } from "../core/network/routing";
 import { WEATHER, type Weather } from "../core/vehicle/types";
 import type { TrafficSpec } from "../core/scenario/types";
 import { download, slug } from "../data/download";
@@ -6,13 +7,17 @@ import { mapRef } from "../map/mapRef";
 import { MAX_SEED, normalizeSeed } from "../core/random";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
-import { Button, Field, FileButton, IconButton, Segmented, Slider } from "./controls";
+import { Assumption, Button, Field, FileButton, IconButton, Segmented, Slider } from "./controls";
 import { kmh } from "./format";
 import { LuDices, LuDownload, LuFolderOpen, LuPlus, LuSave } from "./icons";
 
 export function ScenarioPanel() {
-  const { scenario, gallery, drivers, selection, tool, update, select, setTool, openScenario, openFile } = useApp();
+  const { scenario, network, gallery, drivers, selection, tool, update, select, setTool, openScenario, openFile } = useApp();
   useApp((s) => s.tick);
+  const available = useMemo(() => ({
+    pedestrians: !!network?.vulnerable.some((p) => p.usable && p.kind === "pedestrian"),
+    cyclists: !!network && (network.vulnerable.some((p) => p.usable && p.kind === "cyclist") || bicycleRoutes(network).length > 0),
+  }), [network]);
   if (!scenario) return null;
   const { world } = engine;
   const known = gallery.some((g) => g.id === scenario.id);
@@ -72,7 +77,7 @@ export function ScenarioPanel() {
 
       <section>
         <h2>Tráfico</h2>
-        <TrafficControls key={scenario.id} traffic={scenario.traffic} onChange={(traffic) => update({ traffic })} />
+        <TrafficControls key={scenario.id} traffic={scenario.traffic} available={available} onChange={(traffic) => update({ traffic })} />
       </section>
 
       <section>
@@ -131,14 +136,17 @@ function SeedField({ seed, onChange }: { seed: number; onChange: (seed: number) 
 }
 
 /** El valor se aplica al soltar: cada cambio reinicia la simulación. */
-function TrafficControls({ traffic, onChange }: { traffic: TrafficSpec; onChange: (t: TrafficSpec) => void }) {
+function TrafficControls({ traffic, available, onChange }: { traffic: TrafficSpec; available: { pedestrians: boolean; cyclists: boolean }; onChange: (t: TrafficSpec) => void }) {
   const drivers = useApp((s) => s.drivers);
   const [flow, setFlow] = useState(traffic.flow);
+  const [pedestrians, setPedestrians] = useState(traffic.pedestrians ?? 0);
+  const [cyclists, setCyclists] = useState(traffic.cyclists ?? 0);
   useEffect(() => {
-    if (flow === traffic.flow) return;
-    const timer = setTimeout(() => onChange({ ...traffic, flow }), 250);
+    if (flow === traffic.flow && pedestrians === (traffic.pedestrians ?? 0) && cyclists === (traffic.cyclists ?? 0)) return;
+    const timer = setTimeout(() => onChange({ ...traffic, flow, pedestrians, cyclists }), 250);
     return () => clearTimeout(timer);
-  }, [flow, traffic, onChange]);
+  }, [flow, pedestrians, cyclists, traffic, onChange]);
+  const perHour = (v: number) => (v ? `${v} por hora` : "Ninguno");
   return (
     <>
       <Slider
@@ -147,11 +155,16 @@ function TrafficControls({ traffic, onChange }: { traffic: TrafficSpec; onChange
       />
       <Field label="Conducen con">
         {(id) => (
-          <select id={id} value={traffic.driver} onChange={(e) => onChange({ ...traffic, flow, driver: e.target.value })}>
+          <select id={id} value={traffic.driver} onChange={(e) => onChange({ ...traffic, flow, pedestrians, cyclists, driver: e.target.value })}>
             {drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         )}
       </Field>
+      {available.pedestrians && <Slider label="Peatones que cruzan" min={0} max={6000} step={100} value={pedestrians} onChange={setPedestrians} format={perHour} />}
+      {available.cyclists && <Slider label="Ciclistas" min={0} max={600} step={20} value={cyclists} onChange={setCyclists} format={perHour} />}
+      {available.pedestrians || available.cyclists
+        ? <Assumption>No hay recuentos abiertos por cruce: las cantidades son tuyas y se reparten al azar entre los pasos y vías ciclistas de OpenStreetMap.</Assumption>
+        : <p className="hint">Esta zona no tiene pasos de peatones ni vías ciclistas en OpenStreetMap, o se guardó antes de que se leyeran.</p>}
     </>
   );
 }

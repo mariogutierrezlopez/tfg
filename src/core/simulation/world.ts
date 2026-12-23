@@ -1,11 +1,11 @@
 import { clamp, dist } from "../geometry/vector";
 import { signalAt } from "../network/signals";
-import { boundaryEdges, findRoute, isUturn, routeBetween } from "../network/routing";
+import { bicycleRoutes, boundaryEdges, findRoute, isUturn, routeBetween, routeLength } from "../network/routing";
 import type { Connector, Edge, RoadNetwork } from "../network/types";
 import { DEFAULT_DRIVER, type DriverRegistry } from "../drivers/registry";
 import { chooseLane } from "../drivers/lanePolicy";
 import type { Action, Driver } from "../drivers/types";
-import { Random } from "../random";
+import { MAX_SEED, normalizeSeed, Random } from "../random";
 import type { Scenario, VehicleSpec } from "../scenario/types";
 import { stepBody } from "../vehicle/dynamics";
 import { VEHICLES, WEATHER, type VehicleTypeId } from "../vehicle/types";
@@ -14,6 +14,7 @@ import { TrafficMonitor } from "./monitor";
 import { horizonFor, mapApproaches, perceive } from "./perception";
 import { supervise } from "./supervisor";
 import { overlaps, SimVehicle } from "./vehicle";
+import { VulnerableTraffic } from "./vulnerable";
 import { wrapAngle } from "../geometry/vector";
 
 /** Física a 50 Hz y decisiones a 10 Hz. */
@@ -25,7 +26,16 @@ const CRASH_CLEARANCE = 8;
 /** Bloqueo sin salida: a los 20 s si se esperan en círculo, a los 3 min en cualquier otro caso. */
 const DEADLOCK_TIME = 20;
 const GRIDLOCK_TIME = 180;
+/** Coches que como mucho esperan fuera de la zona. */
+const MAX_QUEUE = 1000;
 const TRAFFIC_COLORS = ["#8a94a3", "#a3aab5", "#6f7a8a", "#b9b2a6", "#7d8c8a"];
+
+interface Trip {
+  spec: VehicleSpec;
+  route: Edge[];
+  lane: number;
+  speedFactor: number;
+}
 
 export interface TickResult {
   time: number;
@@ -45,11 +55,17 @@ export class World {
   /** Métricas de todo el tráfico. */
   readonly monitor: TrafficMonitor;
 
+  /** Peatones y ciclistas de vías segregadas. */
+  readonly vulnerable: VulnerableTraffic;
+
   private pending: VehicleSpec[];
   private readonly random: Random;
   private readonly flowSources: { entries: Edge[]; exits: Edge[] };
   private nextArrival = 0;
+  /** Viajes que aún no han cabido en su calle de entrada. */
+  private queue: Trip[] = [];
   private spawned = 0;
+  private readonly bicycles: { random: Random; routes: Edge[][]; flow: number; next: number };
   private readonly crashes = new Set<string>();
 
   constructor(
@@ -61,6 +77,16 @@ export class World {
     this.random = new Random(scenario.seed);
     this.pending = [...scenario.vehicles].sort((a, b) => a.departAt - b.departAt);
     this.flowSources = boundaryEdges(network);
+    // Azar aparte: con o sin peatones, los coches que llegan son los mismos.
+    const random = new Random(normalizeSeed((scenario.seed * 7919) % MAX_SEED));
+    const { pedestrians = 0, cyclists = 0 } = scenario.traffic;
+    const routes = bicycleRoutes(network);
+    const onRoad = routes.reduce((a, r) => a + routeLength(r), 0);
+    const onPaths = network.vulnerable.reduce((a, p) => a + (p.kind === "cyclist" && p.usable ? p.line.length : 0), 0);
+    const share = onRoad ? onRoad / (onRoad + onPaths) : 0;
+    this.vulnerable = new VulnerableTraffic(network, random, { pedestrian: pedestrians, cyclist: cyclists * (1 - share) });
+    this.bicycles = { random, routes, flow: cyclists * share, next: 0 };
+    this.scheduleBicycle();
     this.spawnDue();
     this.seedTraffic();
     this.scheduleArrival();
@@ -102,6 +128,7 @@ export class World {
     }
     this.time = Math.round((this.time + DECISION_DT) * 1000) / 1000;
     this.detectCollisions();
+    this.moveVulnerable();
 
     const blocked = this.findDeadlock();
     this.vehicles = this.vehicles.filter((v) => {
@@ -118,6 +145,7 @@ export class World {
 
     this.spawnDue();
     this.spawnTraffic();
+    this.spawnBicycles();
     this.observe();
     this.monitor.update(this.vehicles, this.time, DECISION_DT);
     return { time: this.time, removed };
@@ -126,11 +154,12 @@ export class World {
   /** Actualiza trayectorias, observaciones y estadísticas de todos. */
   private observe() {
     for (const v of this.vehicles) v.rebuildAhead(horizonFor(v));
+    this.vulnerable.refresh(this.vehicles);
     const approaches = mapApproaches(this.vehicles);
     const { speedFactor } = WEATHER[this.scenario.weather];
     for (const v of this.vehicles) {
       if (v.crashedAt >= 0) continue;
-      const o = perceive(v, this.vehicles, approaches, this.network, this.time, this.friction, speedFactor);
+      const o = perceive(v, this.vehicles, approaches, this.network, this.time, this.friction, speedFactor, this.vulnerable);
       this.checkLineCrossing(v);
       v.observation = o;
       v.hold = o.hold;
@@ -178,7 +207,7 @@ export class World {
       v.intervention = safe.intervened;
       if (safe.cause && !helped) {
         v.stats.interventions++;
-        this.monitor.intervention(safe.cause);
+        if (!v.isTraffic || v.model.id !== "bicycle") this.monitor.intervention(safe.cause);
       }
     }
     v.command = acceleration;
@@ -196,6 +225,8 @@ export class World {
     if (!dir || !v.lane || v.laneChange || this.time - v.lastLaneChange < 2.5) return;
     const target = v.lane.edge.lanes[v.lane.index + dir];
     if (!target || v.lane.path.length - v.s < 6) return;
+    // En el ciclocarril la bici no adelanta: solo cambia si lo pide su ruta.
+    if (v.model.id === "bicycle" && !v.routeShift().shift) return;
     if (v.supervised) {
       // Otro puede haber ocupado el hueco en este mismo instante, desde el carril opuesto.
       const { s } = target.path.project(v.body);
@@ -327,11 +358,43 @@ export class World {
         if (this.crashes.has(key) || !overlaps(a.corners(-0.05), b.corners(-0.05))) continue;
         this.crashes.add(key);
         this.monitor.collisions++;
+        if (a.model.id === "bicycle" || b.model.id === "bicycle") this.monitor.vulnerableHits++;
         for (const [v, other] of [[a, b], [b, a]]) {
           if (v.crashedAt < 0) v.crashedAt = this.time;
           this.report("collision", v, `Con ${other.name} a ${Math.round(v.speed * 3.6)} km/h`, other.id);
         }
       }
+    }
+  }
+
+  private moveVulnerable() {
+    for (const { kind, user, vehicle } of this.vulnerable.advance(this.vehicles, this.time, DECISION_DT)) {
+      if (kind === "done") this.monitor.crossed(user);
+      if (kind === "conflict") this.monitor.vulnerableConflict(vehicle!.id, user);
+      if (kind !== "hit") continue;
+      this.monitor.vulnerableHits++;
+      vehicle!.crashedAt = this.time;
+      this.report("run-over", vehicle!, `${user.kind === "pedestrian" ? "Peatón" : "Ciclista"} a ${Math.round(vehicle!.speed * 3.6)} km/h`);
+    }
+  }
+
+  private scheduleBicycle() {
+    const b = this.bicycles;
+    b.next = b.flow > 0 ? this.time - Math.log(1 - b.random.next()) * (3600 / b.flow) : Infinity;
+  }
+
+  /** Bicis que comparten calzada. Las conduce siempre el modelo normativo: no son lo que se evalúa. */
+  private spawnBicycles() {
+    const b = this.bicycles;
+    while (this.time >= b.next) {
+      this.scheduleBicycle();
+      const route = b.random.weighted(b.routes, routeLength);
+      const n = ++this.spawned;
+      const v = this.createVehicle({
+        id: `t${n}`, name: `Ciclista ${n}`, type: "bicycle", driver: DEFAULT_DRIVER, color: "#0f766e", supervised: true,
+        origin: [0, 0], destination: [0, 0], departAt: this.time, initialSpeed: 3, cruiseSpeed: b.random.range(14, 21),
+      }, route, 0, Math.min(3, route[0].length / 2), Infinity, true);
+      if (this.hasRoom(v, 4)) this.vehicles.push(v);
     }
   }
 
@@ -367,10 +430,9 @@ export class World {
     }
   }
 
-  private createVehicle(spec: VehicleSpec, route: Edge[], lane: number, s: number, endS: number, traffic: boolean) {
+  private createVehicle(spec: VehicleSpec, route: Edge[], lane: number, s: number, endS: number, traffic: boolean, speedFactor = 1) {
     const { driver, id } = this.drivers.create(spec.driver);
-    const factor = traffic ? this.random.range(0.88, 1.02) : 1;
-    return new SimVehicle(spec, driver, id, route, route[0].lanes[lane], s, endS, traffic, factor);
+    return new SimVehicle(spec, driver, id, route, route[0].lanes[lane], s, endS, traffic, speedFactor);
   }
 
   private hasRoom(v: SimVehicle, margin: number): boolean {
@@ -387,59 +449,73 @@ export class World {
   private spawnTraffic() {
     while (this.time >= this.nextArrival) {
       this.scheduleArrival();
-      this.spawnFlowVehicle(false);
+      const trip = this.planTrip(this.flowSources.entries);
+      if (trip && this.queue.length < MAX_QUEUE) this.queue.push(trip);
     }
+    // Quien no cabe espera fuera, en la cola de su calle.
+    const blocked = new Set<Edge>();
+    this.queue = this.queue.filter((trip) => {
+      const entry = trip.route[0];
+      if (blocked.has(entry) || this.vehicles.length >= this.scenario.traffic.maxVehicles) return true;
+      const entered = entry.lanes.some((_, k) => this.enter(trip, (trip.lane + k) % entry.lanes.length));
+      if (!entered) blocked.add(entry);
+      return !entered;
+    });
+    this.monitor.waiting = this.queue.length;
+  }
+
+  private enter(trip: Trip, lane: number): boolean {
+    const from = trip.route[0];
+    const v = this.createVehicle(
+      { ...trip.spec, initialSpeed: from.speedLimit * 0.7 }, trip.route, lane, Math.min(6, from.length / 2), Infinity, true, trip.speedFactor);
+    if (!this.hasRoom(v, 8) || this.vulnerable.hold(v, null, null)) return false;
+    this.vehicles.push(v);
+    this.monitor.enter(v, true);
+    return true;
   }
 
   /** Reparte coches por la red al empezar, para no arrancar con las calles vacías. */
   private seedTraffic() {
     const { flow, maxVehicles } = this.scenario.traffic;
     const initial = Math.min(maxVehicles, Math.round(flow / 40), Math.round(this.network.edges.size / 3));
-    for (let i = 0; i < initial; i++) this.spawnFlowVehicle(true);
+    const edges = [...this.network.edges.values()].filter((e) => e.length > 25 && !e.roundaboutId && !e.internal);
+    for (let i = 0; i < initial; i++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const trip = this.planTrip(edges);
+        if (!trip) break;
+        const v = this.createVehicle(trip.spec, trip.route, trip.lane, this.random.range(6, trip.route[0].length - 12), Infinity, true, trip.speedFactor);
+        if (!this.hasRoom(v, 3)) continue;
+        this.vehicles.push(v);
+        this.monitor.enter(v, false);
+        break;
+      }
+    }
   }
 
-  private spawnFlowVehicle(anywhere: boolean) {
-    const { maxVehicles, driver } = this.scenario.traffic;
-    const { entries, exits } = this.flowSources;
-    if (!exits.length) return;
-    if (this.vehicles.length >= maxVehicles) {
-      if (!anywhere) this.monitor.unserved++;
-      return;
-    }
-    const candidates = anywhere
-      ? [...this.network.edges.values()].filter((e) => e.length > 25 && !e.roundaboutId && !e.internal)
-      : entries;
-    if (!candidates.length) return;
+  /** Sortea un viaje: por dónde entra, por dónde sale y con qué vehículo. */
+  private planTrip(entries: Edge[]): Trip | null {
+    const { exits } = this.flowSources;
+    if (!exits.length || !entries.length) return null;
     const weight = (e: Edge) => e.lanes.length * e.rank * e.rank;
     for (let attempt = 0; attempt < 6; attempt++) {
-      const from = this.random.weighted(candidates, weight);
+      const from = this.random.weighted(entries, weight);
       const to = this.random.weighted(exits, weight);
       const route = from === to ? null : findRoute(from, to);
       if (!route || route.some((e, i) => i > 0 && isUturn(route[i - 1], e))) continue;
-      const type = this.random.weighted<VehicleTypeId>(
+      const type = this.random.weighted<Exclude<VehicleTypeId, "bicycle">>(
         ["car", "van", "motorcycle", "truck", "bus"], (t) => ({ car: 78, van: 10, motorcycle: 6, truck: 3, bus: 3 })[t],
       );
       const n = ++this.spawned;
-      const lane = Math.floor(this.random.next() * from.lanes.length);
-      const color = TRAFFIC_COLORS[n % TRAFFIC_COLORS.length];
-      const s = anywhere ? this.random.range(6, from.length - 12) : Math.min(6, from.length / 2);
-      const v = this.createVehicle({
-        id: `t${n}`, name: `Tráfico ${n}`, type, driver: driver || DEFAULT_DRIVER, color,
-        supervised: this.scenario.traffic.supervised !== false,
-        origin: [0, 0], destination: [0, 0], departAt: this.time,
-        initialSpeed: anywhere ? 0 : from.speedLimit * 0.7,
-      }, route, lane, s, Infinity, true);
-      if (!this.hasRoom(v, anywhere ? 3 : 8)) {
-        if (!anywhere) {
-          this.monitor.unserved++;
-          return;
-        }
-        continue;
-      }
-      this.vehicles.push(v);
-      this.monitor.enter(v, !anywhere);
-      return;
+      return {
+        route, lane: Math.floor(this.random.next() * from.lanes.length), speedFactor: this.random.range(0.88, 1.02),
+        spec: {
+          id: `t${n}`, name: `Tráfico ${n}`, type, driver: this.scenario.traffic.driver || DEFAULT_DRIVER,
+          color: TRAFFIC_COLORS[n % TRAFFIC_COLORS.length], supervised: this.scenario.traffic.supervised !== false,
+          origin: [0, 0], destination: [0, 0], departAt: this.time,
+        },
+      };
     }
+    return null;
   }
 }
 

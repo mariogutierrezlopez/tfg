@@ -22,6 +22,14 @@ export function isOneway(tags: Tags): 1 | -1 | 0 {
 
 export const isRoundabout = (tags: Tags) => tags.junction === "roundabout" || tags.junction === "circular";
 
+/** Calles en las que la bici comparte calzada: ciclocarriles y carriles bici pintados. */
+export function allowsBicycles(tags: Tags, direction: "forward" | "backward"): boolean {
+  const side = direction === "forward" ? "right" : "left";
+  const keys = ["cycleway", "cycleway:both", `cycleway:${side}`];
+  if (isOneway(tags) !== 0) keys.push("cycleway:left");
+  return keys.some((k) => ["shared_lane", "lane", "share_busway"].includes(tags[k]));
+}
+
 const int = (v?: string) => {
   const n = Number.parseInt(v ?? "", 10);
   return Number.isFinite(n) && n > 0 ? Math.min(n, 7) : undefined;

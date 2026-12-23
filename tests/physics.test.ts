@@ -32,7 +32,7 @@ describe("dinámica del vehículo", () => {
   });
 
   it.each(Object.keys(VEHICLES) as VehicleTypeId[])("%s: no supera el agarre lateral ni diverge", (type) => {
-    const b = createBody(0, 0, 0, 20);
+    const b = createBody(0, 0, 0, type === "bicycle" ? 7 : 20);
     let peak = 0;
     const velocity = () => [b.vx * Math.cos(b.heading) - b.vy * Math.sin(b.heading), b.vx * Math.sin(b.heading) + b.vy * Math.cos(b.heading)];
     for (let i = 0; i < 1000; i++) {

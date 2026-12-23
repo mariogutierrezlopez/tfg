@@ -1,4 +1,4 @@
-export type VehicleTypeId = "car" | "van" | "truck" | "bus" | "motorcycle";
+export type VehicleTypeId = "car" | "van" | "truck" | "bus" | "motorcycle" | "bicycle";
 
 export interface VehicleModel {
   id: VehicleTypeId;
@@ -42,6 +42,10 @@ export const VEHICLES: Record<VehicleTypeId, VehicleModel> = {
   motorcycle: {
     id: "motorcycle", label: "Moto", length: 2.15, width: 0.8, mass: 280, wheelbase: 1.45, cgRatio: 0.5,
     power: 50_000, maxDriveForce: 2200, dragArea: 0.45, maxSteer: 0.6, comfortAccel: 2.4, comfortBrake: 2.6,
+  },
+  bicycle: {
+    id: "bicycle", label: "Bicicleta", length: 1.8, width: 0.6, mass: 90, wheelbase: 1.05, cgRatio: 0.5,
+    power: 250, maxDriveForce: 180, dragArea: 0.6, maxSteer: 0.7, comfortAccel: 0.9, comfortBrake: 2,
   },
 };
 
