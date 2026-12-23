@@ -11,7 +11,8 @@ Simulador de tráfico en el navegador para probar y comparar modelos de conducci
 - **Calibrado con aforos del Ayuntamiento de Madrid**: en hora valle, el 100 % de los 21 sensores de calibración cumple GEH < 5; en hora punta, el 81 %. En los sensores reservados baja al 57 % y al 29 %.
 - **Agente entrenado con PPO** que conduce en el navegador con ONNX: conduce con más suavidad que el IDM, pero no lo supera, y necesita el supervisor. Se publican también sus fallos.
 - **Comparación por lotes** con varias semillas, media, desviación y exportación a CSV y JSON.
-- **Reproducible**: la misma semilla da la misma simulación, sin importar los FPS.
+- **Vista 3D y sensores virtuales**: cámara, segmentación, profundidad, cajas y lidar, con exportación de datos etiquetados.
+- **Reproducible**: la misma semilla da la misma simulación, en 2D, en 3D o sin interfaz, sin importar los FPS.
 
 No necesita claves ni cuentas.
 
@@ -25,6 +26,52 @@ No necesita claves ni cuentas.
     <td><img src="docs/img/zona-cuzco.jpg" alt="Castellana y plaza de Cuzco"><br><sub><b>Castellana y Cuzco</b>, con laterales, túnel y carril bici.</sub></td>
   </tr>
 </table>
+
+## Vista 3D y sensores
+
+<p align="center">
+  <img src="docs/img/demo-3d.gif" alt="La cámara sigue a un coche por Goya en hora punta, con las ventanas de cámara, segmentación, profundidad y lidar" width="800"><br>
+  <sub>Goya en hora punta, a velocidad real. El coche azul lleva los sensores; los puntos son los que mide su lidar.</sub>
+</p>
+
+La tecla **V** cambia entre 2D y 3D sin perder la posición, el zoom ni el vehículo elegido, y la **C** cambia de cámara: libre, detrás del coche o desde el puesto del conductor. Va a 120 FPS, el tope de la pantalla, con más de 200 vehículos en un MacBook Pro M2 Pro, y su código solo se descarga al activarla. Los edificios tienen su altura real, según las plantas del Catastro. El color de cada coche indica el modelo que lo conduce, y sus luces de freno e intermitentes son los de la simulación.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/vista3d-general.jpg" alt="Vista libre del cruce de Goya con Alcalá en 3D"><br><sub><b>Vista libre</b>: se puede girar, inclinar y acercar.</sub></td>
+    <td width="50%"><img src="docs/img/vista3d-lluvia.jpg" alt="Vista desde el puesto del conductor con lluvia"><br><sub><b>Puesto del conductor</b>, con lluvia.</sub></td>
+  </tr>
+</table>
+
+### Sensores
+
+Elige un vehículo y activa «Sensores virtuales» en su panel. Se puede cambiar dónde van montados, la resolución, el campo de visión y la frecuencia.
+
+| Sensor | Qué da |
+|---|---|
+| Cámara RGB | La imagen desde el coche, de 320 × 180 a 1280 × 720 |
+| Segmentación | Un color fijo para cada una de las 10 clases, píxel a píxel |
+| Profundidad | Distancia de cada píxel, en pasos de 1 cm |
+| Cajas 2D | Clase, distancia y parte visible de cada objeto. Lo tapado por completo no genera caja |
+| Lidar | De 16 a 128 canales, hasta 200 m y con ruido opcional. Cada punto lleva su clase |
+
+![Vista 3D con las ventanas de los sensores y su panel](docs/img/vista3d-sensores.jpg)
+
+### Grabar datos etiquetados
+
+«Grabar sensores» descarga un ZIP con las imágenes en PNG, las cajas en formato COCO, el lidar en PCD y, por fotograma, el instante, la pose del coche y las matrices de la cámara. La grabación repite la simulación desde el principio, así que el mismo escenario, semilla y configuración dan el mismo fichero, byte a byte. El formato está en [docs/formatos.md](docs/formatos.md#grabación-de-sensores-tfg-simsensors1).
+
+Este script lo lee y dibuja un fotograma:
+
+```bash
+python python/examples/ver_sensores.py sensores-goya-v1.zip --fotograma 0
+```
+
+![Un fotograma exportado: cajas, segmentación, profundidad y puntos del lidar sobre la imagen](docs/img/sensores-ejemplo.png)
+
+El lidar y las cajas no necesitan navegador. Se graban con `npm run sensors` y se leen paso a paso desde Python con `env.unwrapped.sensors()`.
+
+**Para qué sirven estas imágenes, y para qué no.** No son fotorrealistas: colores planos, sin texturas ni reflejos. Van bien para prototipos, para probar un sistema de percepción de principio a fin y para aleatorización de dominio. Un modelo entrenado solo con ellas no funcionará con fotos reales: harían falta técnicas de adaptación de dominio o un motor fotorrealista como [CARLA](https://carla.org).
 
 ## Empezar
 
@@ -42,6 +89,8 @@ npm run dev
 | `npm run build` | Versión de producción en `dist/` |
 | `npm run build:headless` | Núcleo sin interfaz, para Python |
 | `npm run scenario:fetch -- nombre sur,oeste,norte,este` | Descarga una zona a `public/networks/` |
+| `npm run surroundings:fetch` | Descarga edificios del Catastro y árboles de las zonas de la galería |
+| `npm run sensors -- goya --vehicle v1` | Graba lidar, cajas y poses sin abrir el navegador |
 | `npm run compare` | Repite la comparación de modelos (unos 4 minutos) |
 | `npm run madrid:download` | Descarga los aforos de Madrid a `data/` |
 | `python scripts/graficas.py` | Dibuja las gráficas de este documento |
@@ -63,7 +112,14 @@ flowchart TB
     Modelo --> Sup[Supervisor de seguridad]
     Sup --> Mundo
   end
-  Mundo --> UI[React y MapLibre]
+  Mundo --> UI[Vista 2D<br>React y MapLibre]
+  Mundo --> V3D[Vista 3D<br>three.js]
+  Cat[Catastro] --> Esc[Edificios y objetos]
+  Esc --> V3D
+  Esc --> Sen[Lidar y cajas]
+  Mundo --> Sen
+  V3D -->|cámara, segmentación<br>y profundidad| Zip[Datos etiquetados]
+  Sen --> Zip
   Mundo --> Lotes[Lotes en Web Workers]
   Mundo <--> Gym[Entorno Gymnasium]
   HE[highway-env] --> PPO
@@ -76,6 +132,8 @@ El núcleo (`src/core`) no conoce ni React ni el navegador. Por eso el mismo có
 | Carpeta | Contenido |
 |---|---|
 | `src/core/` | Red, física, conductores, percepción, supervisor, métricas y calibración |
+| `src/core/scene/`, `src/core/sensors/` | Forma de cada objeto, edificios, proyección de la cámara, cajas, lidar y exportación |
+| `src/view3d/` | Vista 3D e imágenes de los sensores. Se descarga solo al activarla |
 | `src/map/`, `src/ui/`, `src/state/`, `src/data/` | Mapa, paneles, estado y descargas |
 | `scripts/madrid/` | Descarga de aforos y calibración |
 | `headless/`, `python/` | Núcleo por línea de órdenes y entorno Gymnasium |
@@ -270,6 +328,9 @@ Es una web estática: Vercel detecta Vite y no hay que configurar nada más. El 
 - La calibración no alcanza el objetivo en hora punta ni en los sensores reservados. En punta, además, las colas crecen: al acabar esperan fuera unos 440 vehículos.
 - Con tráfico muy denso puede haber bloqueos. Se deshacen retirando un vehículo, y las métricas lo cuentan.
 - La misma semilla se repite exactamente en el mismo navegador; entre navegadores distintos puede variar el último decimal.
+- La vista 3D es plana: todo está a la altura cero, también los túneles y los pasos elevados. La anchura de las aceras es un supuesto.
+- El lidar no ve los tejados, no simula el giro del cabezal ni la intensidad del rebote, y no distingue acera de calzada.
+- Las imágenes exportadas se repiten byte a byte en el mismo equipo; con otra tarjeta gráfica puede cambiar algún píxel.
 - El agente RL no es seguro sin supervisor, y fuera de estas calles rinde peor.
 - La nota de 0 a 100 al comparar un vehículo es una escala propia, no una medida homologada.
 
@@ -280,6 +341,8 @@ Este proyecto se ha desarrollado con la ayuda de Claude Code (Anthropic) como as
 ## Datos, licencias y créditos
 
 - Tráfico: **Origen de los datos: Ayuntamiento de Madrid**, [intensidad de tráfico](https://datos.madrid.es/dataset/208627-0-transporte-ptomedida-historico), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Elaboración propia a partir de los laborables de noviembre de 2026.
+- Alturas de los edificios: **Dirección General del Catastro**, [servicio INSPIRE de edificios](https://www.catastro.hacienda.gob.es/webinspire/index.html), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Transformadas a partir del número de plantas. En las zonas que se descargan al momento son de OpenStreetMap.
+- Vista 3D y ZIP: [three.js](https://threejs.org) y [fflate](https://github.com/101arrowz/fflate), con licencia MIT. Los modelos 3D son propios.
 - Calles y mapa: © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Teselas de [OpenFreeMap](https://openfreemap.org), buscador [Photon](https://photon.komoot.io) y descargas por [Overpass](https://overpass-api.de). Son servicios públicos: para un uso intensivo conviene alojar los propios.
 - Entrenamiento: [highway-env](https://github.com/Farama-Foundation/HighwayEnv), [Gymnasium](https://gymnasium.farama.org/) y [Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3), todos con licencia MIT.
 - Código: licencia MIT, ver [LICENSE.md](LICENSE.md).

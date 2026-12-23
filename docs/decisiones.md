@@ -104,6 +104,19 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Carga aparte.** El código del 3D se descarga al pulsar «3D». Una prueba compila la web y comprueba que ningún módulo de three.js entra en la carga inicial.
 
+**Rendimiento.** Cada modelo se dibuja con una sola llamada para todos sus ejemplares, con una malla sencilla de lejos, y no se dibuja lo que queda fuera de la vista. Medido en un MacBook Pro M2 Pro con la versión de producción, a 1400 × 860 en pantalla de 120 Hz:
+
+| Goya, hora punta | Vehículos | FPS | Peor fotograma |
+|---|---|---|---|
+| 2D | 220 | 120 | 9 ms |
+| 3D, cámara libre | 239 | 120 | 9 ms |
+| 3D, detrás del coche | 248 | 120 | 9 ms |
+| 3D con los cuatro sensores | 256 | 116 | 17 ms |
+
+120 es el tope de la pantalla, no del programa.
+
+**Peso.** La carga inicial pasa de 397 a 409 kB comprimidos. El 3D son 162 kB aparte y los edificios de cada zona, entre 22 y 173 kB; solo se descargan al activarlo. La web entera pasa de 17,8 a 19,5 MB, de los que 14,8 son el intérprete de ONNX.
+
 **La vista solo lee.** Las pruebas reproducen Goya sin interfaz, con el dibujo 2D y con la escena 3D y sus sensores: la telemetría sale igual byte a byte.
 
 ## Sensores virtuales
@@ -111,6 +124,8 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 **Unos se dibujan y otros se calculan.** La cámara, la segmentación y la profundidad salen de la tarjeta gráfica, con tres pasadas de la misma escena. El lidar y las cajas se calculan con rayos en `src/core/sensors`, sin navegador, para poder usarlos desde Python y desde la línea de órdenes. Otra opción era sacar el lidar del mapa de profundidad, pero hacen falta varias vistas para cubrir 360° y fuera del navegador no hay tarjeta gráfica.
 
 **Rayos en el hilo principal.** Un barrido de 32 canales y 1° (11 520 rayos) tarda entre 2 y 6,5 ms. Las fachadas van en una rejilla y los objetos móviles en 360 sectores alrededor del sensor, así que cada rayo solo mira lo que tiene cerca. No hizo falta un worker ni una librería de colisiones.
+
+**Un sensor por fotograma.** Con los cuatro en el mismo fotograma, cada captura daba un tirón de 33 ms. El mundo solo cambia cada 100 ms, así que en pantalla se reparten entre fotogramas seguidos y el peor baja a 17 ms. Al grabar no hace falta: ahí se capturan todos a la vez.
 
 **Las cajas miden lo visible.** Cada objeto se sondea con una rejilla de hasta 28 × 28 rayos. Si ninguno llega, no hay caja; si llega una parte, la caja ciñe esa parte y se guarda qué fracción se ve. La alternativa, contar píxeles en una imagen con un identificador por objeto, es más exacta, pero ata las cajas a la tarjeta gráfica. El error es de un paso de la rejilla, y solo en los bordes tapados.
 

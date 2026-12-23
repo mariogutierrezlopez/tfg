@@ -128,8 +128,8 @@ export class SensorRig {
     if (b && segmentation) paint(b, camera, segmentation);
     if (c && depth) paint(c, camera, greys(depth, camera.range));
     if (d && cloud) drawTop(d, cloud, lidar.range, vehicle.model.length, vehicle.model.width, lidar.mount);
-    this.cloud.visible = inStreet && !!cloud;
-    if (inStreet && cloud) this.setCloud(cloud, sensorPose(vehicle.body, lidar.mount));
+    if (cloud) this.cloud.visible = inStreet;
+    if (cloud && inStreet) this.setCloud(cloud, sensorPose(vehicle.body, lidar.mount));
   }
 
   private setCloud({ points, labels, count }: PointCloud, { position: p, forward, left, up }: SensorPose) {

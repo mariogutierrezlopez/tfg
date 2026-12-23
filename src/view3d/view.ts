@@ -59,6 +59,7 @@ export class View3D {
   private readonly rain = new Precipitation();
   readonly rig: SensorRig;
   private shown: unknown[] = [];
+  private queue: Parameters<SensorRig["capture"]>[5][] = [];
   private toClip = new Matrix4();
   private active = false;
   private network: RoadNetwork | null = null;
@@ -124,6 +125,7 @@ export class View3D {
     this.active = on;
     const { map } = this;
     if (on) {
+      if (this.incomplete && this.network) this.ready = this.loadNetwork(this.network);
       map.setMaxPitch(MAX_PITCH);
       map.easeTo({ pitch: 58, duration: 350 });
     } else {
@@ -141,7 +143,11 @@ export class View3D {
   /** Se cumple cuando la zona tiene sus edificios, o cuando se sabe que no los tendrá. */
   private ready: Promise<void> = Promise.resolve();
 
+  /** Faltan los edificios porque falló la descarga. */
+  private incomplete = false;
+
   private async loadNetwork(network: RoadNetwork) {
+    this.incomplete = false;
     const { scenario } = useApp.getState();
     const same = this.network && this.fixed && this.network.projection.origin.join() === network.projection.origin.join();
     this.network = network;
@@ -153,7 +159,8 @@ export class View3D {
     } catch (e) {
       if (this.network !== network) return;
       if (same) this.build(network, buildScene(network, null));
-      useApp.getState().notify(`Vista 3D sin edificios: ${e instanceof Error ? e.message : e}`, "error");
+      this.incomplete = true;
+      useApp.getState().notify(`Vista 3D sin edificios. ${e instanceof Error ? e.message : e} Para volver a pedirlos, pasa a 2D y otra vez a 3D.`, "error");
     }
   }
 
@@ -295,14 +302,18 @@ export class View3D {
     }
     const config: SensorConfig = configOf(sensors, v);
     const now = [world, v.id, config, sensors, Math.floor(Math.round(world.time * 10) / (10 / config.rate))];
-    if (now.every((x, i) => x === this.shown[i])) return;
-    this.shown = now;
-    const open = (w: SensorWindow) => sensorCanvas.has(w);
-    const shot = rig.capture(stage!, suite!, world, v, config, {
-      rgb: open("rgb"), segmentation: open("segmentation"), depth: open("depth"),
-      boxes: open("rgb") && sensors.boxes, cloud: open("lidar") || sensors.cloud,
-    });
-    rig.present(shot, v, config, sensors.cloud);
+    if (now.some((x, i) => x !== this.shown[i])) {
+      this.shown = now;
+      const open = (w: SensorWindow) => sensorCanvas.has(w);
+      // Un sensor por fotograma: todos juntos se notarían como un tirón.
+      this.queue = [
+        ...(open("rgb") ? [{ rgb: true, boxes: sensors.boxes }] : []), ...(open("segmentation") ? [{ segmentation: true }] : []),
+        ...(open("depth") ? [{ depth: true }] : []), ...(open("lidar") || sensors.cloud ? [{ cloud: true }] : []),
+      ];
+      if (!sensors.cloud) rig.cloud.visible = false;
+    }
+    const next = this.queue.shift();
+    if (next) rig.present(rig.capture(stage!, suite!, world, v, config, next), v, config, sensors.cloud);
   }
 
   private plannedRoute(net: RoadNetwork, id: string): Vec[] {

@@ -45,21 +45,31 @@ async function download(bbox: Bbox): Promise<OsmExtract> {
   return extract;
 }
 
+/** Esperas antes de cada ronda, ms: cuando están llenos piden reintentar cada vez más tarde. */
+const ROUNDS = [0, 2000, 5000];
+
 /** Prueba los espejos por orden hasta que uno responda bien. */
 export async function askOverpass(query: string) {
-  for (const url of MIRRORS) {
-    try {
-      const response = await fetch(url, {
-        method: "POST", body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(TIMEOUT),
-      });
-      if (!response.ok) continue;
-      // Algunos espejos devuelven 200 con una página de error o un «remark».
-      const json = JSON.parse(await response.text());
-      if (typeof json.remark === "string" && json.remark.includes("error")) continue;
-      return json;
-    } catch {
-      continue;
+  const start = Date.now();
+  for (const wait of ROUNDS) {
+    if (Date.now() - start > TIMEOUT) break;
+    await new Promise((r) => setTimeout(r, wait));
+    for (const url of MIRRORS) {
+      const answer = await askMirror(url, query);
+      if (answer) return answer;
     }
   }
   throw new Error("Los servidores de OpenStreetMap no responden. Prueba otra vez en un minuto.");
+}
+
+async function askMirror(url: string, query: string) {
+  try {
+    const response = await fetch(url, { method: "POST", body: new URLSearchParams({ data: query }), signal: AbortSignal.timeout(TIMEOUT) });
+    if (!response.ok) return null;
+    // Algunos espejos devuelven 200 con una página de error o un «remark».
+    const json = JSON.parse(await response.text());
+    return typeof json.remark === "string" && json.remark.includes("error") ? null : json;
+  } catch {
+    return null;
+  }
 }

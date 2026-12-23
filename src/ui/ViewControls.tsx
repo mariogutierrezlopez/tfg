@@ -62,6 +62,7 @@ export function ViewControls() {
           )}
           <Switch label="Contador de FPS" checked={view.fps} onChange={(fps) => setView({ fps })} />
           {is3d && <Legend />}
+          {is3d && <p className="hint">Edificios: Dirección General del Catastro (CC BY 4.0) en las zonas de la galería; OpenStreetMap en las demás.</p>}
           {is3d && <Assumption>La anchura de las aceras, y la altura de los edificios que no constan.</Assumption>}
         </div>
       )}
