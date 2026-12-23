@@ -273,6 +273,10 @@ Es una web estática: Vercel detecta Vite y no hay que configurar nada más. El 
 - El agente RL no es seguro sin supervisor, y fuera de estas calles rinde peor.
 - La nota de 0 a 100 al comparar un vehículo es una escala propia, no una medida homologada.
 
+## Uso de IA en el desarrollo
+
+Este proyecto se ha desarrollado con la ayuda de Claude Code (Anthropic) como asistente de programación. El diseño, las decisiones técnicas, la revisión del código y la validación de los resultados son míos. Los motivos de cada decisión están en [docs/decisiones.md](docs/decisiones.md).
+
 ## Datos, licencias y créditos
 
 - Tráfico: **Origen de los datos: Ayuntamiento de Madrid**, [intensidad de tráfico](https://datos.madrid.es/dataset/208627-0-transporte-ptomedida-historico), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Elaboración propia a partir de los laborables de noviembre de 2026.

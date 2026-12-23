@@ -40,3 +40,6 @@ __pycache__
 
 # Entrenamientos intermedios
 /ml/runs/
+
+# Configuración local de Claude Code
+.claude/
