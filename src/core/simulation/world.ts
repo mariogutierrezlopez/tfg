@@ -1,3 +1,4 @@
+import { unpackDemand, type RouteFlow } from "../calibration/demand";
 import { clamp, dist } from "../geometry/vector";
 import { signalAt } from "../network/signals";
 import { bicycleRoutes, boundaryEdges, findRoute, isUturn, routeBetween, routeLength } from "../network/routing";
@@ -61,6 +62,7 @@ export class World {
   private pending: VehicleSpec[];
   private readonly random: Random;
   private readonly flowSources: { entries: Edge[]; exits: Edge[] };
+  private readonly demand: RouteFlow[];
   private nextArrival = 0;
   /** Viajes que aún no han cabido en su calle de entrada. */
   private queue: Trip[] = [];
@@ -77,6 +79,7 @@ export class World {
     this.random = new Random(scenario.seed);
     this.pending = [...scenario.vehicles].sort((a, b) => a.departAt - b.departAt);
     this.flowSources = boundaryEdges(network);
+    this.demand = scenario.traffic.demand ? unpackDemand(network, scenario.traffic.demand) : [];
     // Azar aparte: con o sin peatones, los coches que llegan son los mismos.
     const random = new Random(normalizeSeed((scenario.seed * 7919) % MAX_SEED));
     const { pedestrians = 0, cyclists = 0 } = scenario.traffic;
@@ -466,8 +469,13 @@ export class World {
 
   private enter(trip: Trip, lane: number): boolean {
     const from = trip.route[0];
+    const s = Math.min(6, from.length / 2);
+    // En una entrada corta debe poder parar antes de la línea.
+    const room = Math.max(0, from.length - s - VEHICLES[trip.spec.type].length / 2 - 1);
+    const { controllerId, phase } = from.control;
+    if (room < 3 && controllerId && signalAt(this.network.controllers.get(controllerId)!.timing, phase!, this.time).state !== "green") return false;
     const v = this.createVehicle(
-      { ...trip.spec, initialSpeed: from.speedLimit * 0.7 }, trip.route, lane, Math.min(6, from.length / 2), Infinity, true, trip.speedFactor);
+      { ...trip.spec, initialSpeed: Math.min(from.speedLimit * 0.7, Math.max(3, Math.sqrt(4 * room))) }, trip.route, lane, s, Infinity, true, trip.speedFactor);
     if (!this.hasRoom(v, 8) || this.vulnerable.hold(v, null, null)) return false;
     this.vehicles.push(v);
     this.monitor.enter(v, true);
@@ -494,6 +502,12 @@ export class World {
 
   /** Sortea un viaje: por dónde entra, por dónde sale y con qué vehículo. */
   private planTrip(entries: Edge[]): Trip | null {
+    if (this.demand.length) {
+      const { route } = this.random.weighted(this.demand, (d) => d.flow);
+      // Al llenar las calles al principio, cada coche aparece en un punto cualquiera de su ruta.
+      const usable = entries === this.flowSources.entries ? [0] : route.flatMap((e, i) => (entries.includes(e) ? [i] : []));
+      return usable.length ? this.newTrip(route.slice(this.random.pick(usable))) : null;
+    }
     const { exits } = this.flowSources;
     if (!exits.length || !entries.length) return null;
     const weight = (e: Edge) => e.lanes.length * e.rank * e.rank;
@@ -502,20 +516,24 @@ export class World {
       const to = this.random.weighted(exits, weight);
       const route = from === to ? null : findRoute(from, to);
       if (!route || route.some((e, i) => i > 0 && isUturn(route[i - 1], e))) continue;
-      const type = this.random.weighted<Exclude<VehicleTypeId, "bicycle">>(
-        ["car", "van", "motorcycle", "truck", "bus"], (t) => ({ car: 78, van: 10, motorcycle: 6, truck: 3, bus: 3 })[t],
-      );
-      const n = ++this.spawned;
-      return {
-        route, lane: Math.floor(this.random.next() * from.lanes.length), speedFactor: this.random.range(0.88, 1.02),
-        spec: {
-          id: `t${n}`, name: `Tráfico ${n}`, type, driver: this.scenario.traffic.driver || DEFAULT_DRIVER,
-          color: TRAFFIC_COLORS[n % TRAFFIC_COLORS.length], supervised: this.scenario.traffic.supervised !== false,
-          origin: [0, 0], destination: [0, 0], departAt: this.time,
-        },
-      };
+      return this.newTrip(route);
     }
     return null;
+  }
+
+  private newTrip(route: Edge[]): Trip {
+    const type = this.random.weighted<Exclude<VehicleTypeId, "bicycle">>(
+      ["car", "van", "motorcycle", "truck", "bus"], (t) => ({ car: 78, van: 10, motorcycle: 6, truck: 3, bus: 3 })[t],
+    );
+    const n = ++this.spawned;
+    return {
+      route, lane: Math.floor(this.random.next() * route[0].lanes.length), speedFactor: this.random.range(0.88, 1.02),
+      spec: {
+        id: `t${n}`, name: `Tráfico ${n}`, type, driver: this.scenario.traffic.driver || DEFAULT_DRIVER,
+        color: TRAFFIC_COLORS[n % TRAFFIC_COLORS.length], supervised: this.scenario.traffic.supervised !== false,
+        origin: [0, 0], destination: [0, 0], departAt: this.time,
+      },
+    };
   }
 }
 

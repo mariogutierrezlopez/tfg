@@ -26,6 +26,10 @@ export class Random {
     return lo + (hi - lo) * this.next();
   }
 
+  pick<T>(items: T[]): T {
+    return items[Math.min(items.length - 1, Math.floor(this.next() * items.length))];
+  }
+
   weighted<T>(items: T[], weight: (item: T) => number): T {
     const total = items.reduce((sum, i) => sum + weight(i), 0);
     let r = this.next() * total;

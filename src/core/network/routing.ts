@@ -33,8 +33,11 @@ const successors = (e: Edge): Edge[] => {
 const U_TURN_COST = 90;
 export const isUturn = (a: Edge, b: Edge) => a.wayId === b.wayId && a.from === b.to && a.to === b.from;
 
-/** Dijkstra por tiempo de viaje, sobre tramos: respeta giros prohibidos y sentidos. */
-export function findRoute(from: Edge, to: Edge, startS = 0, endS = Infinity): Edge[] | null {
+/**
+ * Dijkstra por tiempo de viaje, sobre tramos: respeta giros prohibidos y sentidos.
+ * `penalty` encarece tramos para buscar alternativas.
+ */
+export function findRoute(from: Edge, to: Edge, startS = 0, endS = Infinity, penalty?: (e: Edge) => number): Edge[] | null {
   if (from === to && endS > startS) return [from];
   const cost = new Map<Edge, number>([[from, 0]]);
   const previous = new Map<Edge, Edge>();
@@ -54,7 +57,7 @@ export function findRoute(from: Edge, to: Edge, startS = 0, endS = Infinity): Ed
         }
         return route.reverse();
       }
-      const c = cost.get(e)! + next.length / next.speedLimit + (isUturn(e, next) ? U_TURN_COST : 3);
+      const c = cost.get(e)! + (next.length / next.speedLimit) * (penalty?.(next) ?? 1) + (isUturn(e, next) ? U_TURN_COST : 3);
       if (c < (cost.get(next) ?? Infinity)) {
         cost.set(next, c);
         previous.set(next, e);
@@ -85,16 +88,25 @@ export function routeBetween(
   return best;
 }
 
+/**
+ * El borde de la zona puede dejar solo unos metros de una avenida. Sirven para
+ * salir, y para entrar si hay semáforo: ante un ceda no habría sitio para ceder.
+ */
+const MIN_BOUNDARY = 3.5;
+const MIN_ENTRY = 12;
+
 /** Tramos por los que entra y sale el tráfico de la zona. */
 export function boundaryEdges(net: RoadNetwork): { entries: Edge[]; exits: Edge[] } {
+  // Se mira si hay un giro que lleve de uno a otro, no solo si comparten nudo.
+  const leads = (a: Edge, b: Edge) => a.from !== b.to && a.lanes.some((l) => l.outgoing.some((c) => c.to.edge === b));
   const entries: Edge[] = [];
   const exits: Edge[] = [];
   for (const j of net.junctions.values()) {
     for (const e of j.outgoing) {
-      if (e.length > 12 && j.incoming.every((i) => i.from === e.to)) entries.push(e);
+      if (e.length > (e.control.kind === "signal" ? MIN_BOUNDARY : MIN_ENTRY) && !j.incoming.some((i) => leads(i, e))) entries.push(e);
     }
     for (const e of j.incoming) {
-      if (e.length > 12 && j.outgoing.every((o) => o.to === e.from)) exits.push(e);
+      if (e.length > MIN_BOUNDARY && !j.outgoing.some((o) => leads(e, o))) exits.push(e);
     }
   }
   return { entries, exits };

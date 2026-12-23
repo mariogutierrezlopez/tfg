@@ -1,4 +1,5 @@
 import type { LngLat } from "../geometry/vector";
+import type { Demand } from "../calibration/demand";
 import type { NetworkOverrides } from "../network/types";
 import type { OsmExtract } from "../network/osm";
 import type { Detector } from "../simulation/monitor";
@@ -29,6 +30,8 @@ export interface TrafficSpec {
   /** Peatones y ciclistas por hora en toda la zona. Son un supuesto: no hay recuentos abiertos por cruce. */
   pedestrians?: number;
   cyclists?: number;
+  /** Rutas y su peso. Si falta, los viajes se sortean según la importancia de las calles. */
+  demand?: Demand;
   /** Si es false, el tráfico conduce sin supervisor. Por defecto, true. */
   supervised?: boolean;
 }

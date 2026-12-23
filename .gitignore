@@ -34,3 +34,6 @@ __pycache__
 .pytest_cache
 .env.*
 !.env.example
+
+# Datos brutos de Madrid: se descargan con npm run madrid:download
+/data/
