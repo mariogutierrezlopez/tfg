@@ -167,24 +167,24 @@ El error se mide con el **GEH**, que tiene en cuenta que fallar por 50 coches es
 
 Tres pasos:
 
-1. **Demanda.** Entre todos los repartos de viajes que cuadran con los aforos, el más parecido al de partida (máxima entropía, Van Zuylen y Willumsen, 1980). El flujo de cada ruta $r$ es el inicial por un factor de cada sensor $k$ por el que pasa:
+**1. Demanda.** Entre todos los repartos de viajes que cuadran con los aforos, el más parecido al de partida (máxima entropía, Van Zuylen y Willumsen, 1980). El flujo de cada ruta $r$ es el inicial por un factor de cada sensor $k$ por el que pasa:
 
-   ```math
-   q_r = q_r^{0}\prod_{k \in r} X_k,
-   \qquad \sum_{r \ni k} q_r = o_k
-   ```
+```math
+q_r = q_r^{0}\prod_{k \in r} X_k,
+\qquad \sum_{r \ni k} q_r = o_k
+```
 
-2. **Semáforos.** Sus tiempos no se publican, así que se calculan con el ciclo de Webster (1958). $L$ es el tiempo perdido por ciclo e $Y$ la suma de las cargas de cada fase:
+**2. Semáforos.** Sus tiempos no se publican, así que se calculan con el ciclo de Webster (1958). $L$ es el tiempo perdido por ciclo e $Y$ la suma de las cargas de cada fase:
 
-   ```math
-   C = \frac{\tfrac32 L + 5}{1 - Y},
-   \qquad
-   Y = \sum_{\text{fases}} \max_{M}\; \frac{\sum_{m\in M} e_m q_m}{n_M\,S}
-   ```
+```math
+C = \frac{\tfrac32 L + 5}{1 - Y},
+\qquad
+Y = \sum_{\text{fases}} \max_{M}\; \frac{\sum_{m\in M} e_m q_m}{n_M\,S}
+```
 
-   $M$ es cada grupo de movimientos que comparte $n_M$ carriles, $e_m$ el peso de un giro y $S$ la saturación, 1750 veh/h por carril.
+$M$ es cada grupo de movimientos que comparte $n_M$ carriles, $e_m$ el peso de un giro y $S$ la saturación, 1750 veh/h por carril.
 
-3. **Conductor.** El IDM con menor GEH medio en las dos horas y, después, un ajuste de la demanda.
+**3. Conductor.** El IDM con menor GEH medio en las dos horas y, después, un ajuste de la demanda.
 
 **Lo que se aprendió.** La primera calibración colapsaba con cualquier conductor y se quedaba en el 52 % en punta. El fallo no era el IDM: los verdes repartían el tráfico de una calle entre todos sus carriles, aunque solo uno llevara a la salida. Había accesos al 154 % de su capacidad.
 
