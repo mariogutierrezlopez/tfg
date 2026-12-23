@@ -18,6 +18,14 @@ export interface Count {
   flow: number;
 }
 
+/** Lo que como mucho puede pasar de un tramo a los siguientes que se indican. */
+export interface MovementCap {
+  edgeId: string;
+  next: string[];
+  /** veh/h */
+  limit: number;
+}
+
 /** Rutas razonables entre cada entrada y cada salida: la más rápida y las que pasan por otras calles. */
 export function candidateRoutes(net: RoadNetwork, perPair = 3): Edge[][] {
   const { entries, exits } = boundaryEdges(net);
@@ -51,9 +59,9 @@ export function candidateRoutes(net: RoadNetwork, perPair = 3): Edge[][] {
  * reparto según la importancia de las calles y lo corrige lo menos posible.
  */
 export function estimateDemand(
-  routes: Edge[][], counts: Count[], prior: (route: Edge[]) => number, o: { iterations?: number; damping?: number; limit?: number; capacity?: (e: Edge) => number } = {},
+  routes: Edge[][], counts: Count[], prior: (route: Edge[]) => number, o: { iterations?: number; damping?: number; limit?: number; capacity?: (e: Edge) => number; movements?: MovementCap[] } = {},
 ): RouteFlow[] {
-  const { iterations = 400, damping = 0.5, limit = 30, capacity } = o;
+  const { iterations = 400, damping = 0.5, limit = 30, capacity, movements = [] } = o;
   const flows = routes.map((r) => Math.max(prior(r), 1e-6));
   const uses = counts.map((c) => routes.flatMap((r, i) => (r.some((e) => e.id === c.edgeId) ? [i] : [])));
   // La suma de las rutas aforadas del reparto inicial se escala al total medido.
@@ -65,6 +73,9 @@ export function estimateDemand(
   const counted = new Set(counts.map((c) => c.edgeId));
   const free = capacity ? [...new Set(routes.flat())].filter((e) => !counted.has(e.id)) : [];
   const caps = free.map((e) => ({ limit: capacity!(e), uses: routes.flatMap((r, i) => (r.includes(e) ? [i] : [])) }));
+  for (const m of movements) {
+    caps.push({ limit: m.limit, uses: routes.flatMap((r, i) => (r.some((e, k) => e.id === m.edgeId && m.next.includes(r[k + 1]?.id)) ? [i] : [])) });
+  }
   for (let n = 0; n < iterations; n++) {
     counts.forEach((c, k) => {
       const now = total(k);

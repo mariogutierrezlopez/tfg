@@ -10,7 +10,7 @@ export const VEHICLE_COLORS = ["#1457a8", "#c2410c", "#0f766e", "#7c3aed", "#be1
 
 /** La hora punta de una zona céntrica ronda los 9.000 veh/h y 550 vehículos a la vez. */
 const MAX_FLOW = 12000;
-const MAX_VEHICLES = 700;
+const MAX_VEHICLES = 1000;
 
 export function emptyScenario(extract: OsmExtract, name: string): Scenario {
   return {

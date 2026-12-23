@@ -527,6 +527,9 @@ function relieveOverlaps(junctions: Map<string, Junction>): boolean {
   return moved;
 }
 
+/** Dos salidas que se separan menos que esto son una bifurcación, no un giro. */
+const FORK_ANGLE = 0.35;
+
 function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
   for (const from of j.incoming) {
     const exits = j.outgoing
@@ -545,6 +548,9 @@ function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
     // El más cercano a la recta hace de "recto" aunque la calle se curve.
     const straight = exits.reduce((a, b) => (Math.abs(b.angle) < Math.abs(a.angle) ? b : a));
     const used = new Set<number>();
+    // En una bifurcación, a la rama con más carriles se llega desde todos, no solo desde el de su lado.
+    const mainFork = (exit: (typeof exits)[number]) =>
+      Math.abs(exit.angle - straight.angle) <= FORK_ANGLE && exit.to.lanes.length > straight.to.lanes.length && !from.roundaboutId;
 
     for (const exit of exits) {
       const n = from.lanes.length;
@@ -555,16 +561,19 @@ function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
         // De una glorieta se sale siempre desde el carril exterior.
         pairs.push([0, 0, false]);
       } else if (exits.length === 1 || exit === straight || (inRing && exit.to.roundaboutId)) {
-        const through = lanesFor(from, exit.turn, exits.length > 1);
+        let through = lanesFor(from, exit.turn, exits.length > 1);
+        // La rama pequeña de una bifurcación se toma solo desde su lado.
+        const main = from.turnLanes ? undefined : exits.find(mainFork);
+        if (main) through = onRight(main, exit) ? through.slice(-m) : through.slice(0, m);
         through.forEach((lane, k) => pairs.push([lane, Math.min(k, m - 1), k > m - 1]));
         const last = through[through.length - 1];
         for (let k = through.length; k < m; k++) if (last !== undefined) pairs.push([last, k, false]);
       } else if (onRight(exit, straight)) {
-        const lanes = from.turnLanes ? lanesFor(from, "right", true) : [0];
+        const lanes = from.turnLanes ? lanesFor(from, "right", true) : mainFork(exit) ? from.lanes.map((l) => l.index) : [0];
         lanes.forEach((lane, k) => k < m && pairs.push([lane, k, false]));
         if (exit.to.roundaboutId && lanes.length === 1 && m > 1) pairs.push([lanes[0], 1, false]);
       } else {
-        const lanes = (from.turnLanes ? lanesFor(from, "left", true) : [n - 1]).reverse();
+        const lanes = (from.turnLanes ? lanesFor(from, "left", true) : mainFork(exit) ? from.lanes.map((l) => l.index) : [n - 1]).reverse();
         lanes.forEach((lane, k) => m - 1 - k >= 0 && pairs.push([lane, m - 1 - k, false]));
       }
       for (const [a, b, drop] of pairs) {
@@ -583,7 +592,7 @@ function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
 
 /** De dos calles que salen casi paralelas, la de la derecha se toma desde el carril derecho. */
 function onRight(exit: { to: Edge; angle: number }, straight: { to: Edge; angle: number }): boolean {
-  if (Math.abs(exit.angle - straight.angle) > 0.35) return exit.angle < 0;
+  if (Math.abs(exit.angle - straight.angle) > FORK_ANGLE) return exit.angle < 0;
   const [a, b] = [straight.to.lanes[0].path.at(0), exit.to.lanes[0].path.at(0)];
   return Math.cos(a.heading) * (b.y - a.y) - Math.sin(a.heading) * (b.x - a.x) < 0;
 }

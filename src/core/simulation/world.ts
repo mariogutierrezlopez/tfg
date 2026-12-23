@@ -4,6 +4,7 @@ import { signalAt } from "../network/signals";
 import { bicycleRoutes, boundaryEdges, findRoute, isUturn, routeBetween, routeLength } from "../network/routing";
 import type { Connector, Edge, RoadNetwork } from "../network/types";
 import { DEFAULT_DRIVER, type DriverRegistry } from "../drivers/registry";
+import { safeSpeed } from "../drivers/carFollowing";
 import { chooseLane } from "../drivers/lanePolicy";
 import type { Action, Driver } from "../drivers/types";
 import { MAX_SEED, normalizeSeed, Random } from "../random";
@@ -12,7 +13,7 @@ import { stepBody } from "../vehicle/dynamics";
 import { VEHICLES, WEATHER, type VehicleTypeId } from "../vehicle/types";
 import { isInfraction, type EventKind, type SimEvent } from "./metrics";
 import { TrafficMonitor } from "./monitor";
-import { horizonFor, mapApproaches, perceive } from "./perception";
+import { findLeader, horizonFor, mapApproaches, perceive } from "./perception";
 import { supervise } from "./supervisor";
 import { lanePlan, overlaps, SimVehicle } from "./vehicle";
 import { VulnerableTraffic } from "./vulnerable";
@@ -485,13 +486,22 @@ export class World {
   private enter(trip: Trip, lane: number): boolean {
     const from = trip.route[0];
     const s = Math.min(6, from.length / 2);
-    // En una entrada corta debe poder parar antes de la línea.
-    const room = Math.max(0, from.length - s - VEHICLES[trip.spec.type].length / 2 - 1);
+    // En una entrada corta debe poder parar antes de la línea, salvo que tenga verde para pasarla.
+    let room = Math.max(0, from.length - s - VEHICLES[trip.spec.type].length / 2 - 1);
     const { controllerId, phase } = from.control;
-    if (room < 3 && controllerId && signalAt(this.network.controllers.get(controllerId)!.timing, phase!, this.time).state !== "green") return false;
+    if (controllerId) {
+      const signal = signalAt(this.network.controllers.get(controllerId)!.timing, phase!, this.time);
+      const open = signal.state === "green";
+      if (room < 3 && !open) return false;
+      if (open && signal.remaining > 3 && from.length < 30) room = Infinity;
+    }
     const v = this.createVehicle(
       { ...trip.spec, initialSpeed: Math.min(from.speedLimit * 0.7, Math.max(3, Math.sqrt(4 * room))) }, trip.route, lane, s, Infinity, true, trip.speedFactor);
     if (!this.hasRoom(v, 8) || this.vulnerable.hold(v, null, null)) return false;
+    // Viene conduciendo desde fuera: ya habría visto la cola y frenado con comodidad.
+    v.rebuildAhead(horizonFor(v));
+    const leader = findLeader(v, this.vehicles);
+    if (leader) v.body.vx = Math.min(v.body.vx, Math.max(0, safeSpeed(leader.gap - 2, leader.speed, v.model.comfortBrake, 1)));
     this.vehicles.push(v);
     this.monitor.enter(v, true);
     return true;

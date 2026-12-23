@@ -1,13 +1,93 @@
-import type { RoadNetwork, SignalTiming } from "../network/types";
-import { edgeFlows, type RouteFlow } from "./demand";
+import { mustYield } from "../network/build";
+import type { Connector, Edge, RoadNetwork, SignalTiming } from "../network/types";
+import type { RouteFlow } from "./demand";
 
-/** Vehículos por hora y carril que descarga un semáforo en verde. Medido en el simulador: uno cada 2,4 s. */
-const SATURATION = 1500;
+/** Vehículos por hora de verde que descarga un carril que sigue recto. Medido en el simulador con T = 1 s. */
+export const SATURATION = 1750;
+/** Un vehículo que gira sin nadie enfrente ocupa el semáforo como 1,25 que siguen recto. */
+const TURN = 1.25;
+/** Si además cede a los que vienen de frente en su misma fase, más cuantos más vengan (curva del tipo del HCM). */
+const opposedTurn = (opposing: number) => Math.min(5, 1.4 * Math.exp(opposing / 1030));
 const MIN_GREEN = 10;
 /** Verde mínimo de la fase de peatones. */
 const WALK_GREEN = 12;
 /** Parte del límite a la que avanza un pelotón entre dos cruces. */
 const PLATOON = 0.85;
+
+/** Movimientos de un acceso que comparten los mismos carriles y son los que antes se saturan. */
+export interface LaneGroup {
+  edge: Edge;
+  /** Tramos a los que van. */
+  next: string[];
+  /** veh/h que hacen esos movimientos. */
+  flow: number;
+  /** veh/h por carril, con los giros ya ponderados. */
+  load: number;
+}
+
+/**
+ * Grupo de carriles crítico de cada acceso. Repartir el total entre todos los
+ * carriles no vale: si 700 coches giran y solo un carril lo permite, van todos por él.
+ */
+export function criticalGroups(routes: RouteFlow[]): Map<string, LaneGroup> {
+  const movements = new Map<Edge, Map<Edge, number>>();
+  for (const { route, flow } of routes) {
+    route.slice(1).forEach((to, i) => {
+      const of = movements.get(route[i]) ?? new Map<Edge, number>();
+      of.set(to, (of.get(to) ?? 0) + flow);
+      movements.set(route[i], of);
+    });
+  }
+  const samePhase = (a: Edge, b: Edge) =>
+    a !== b && a.control.controllerId !== undefined && a.control.controllerId === b.control.controllerId && a.control.phase === b.control.phase;
+  /** Coches por hora que pasan con prioridad en la misma fase por delante de un giro. */
+  const opposing = (own: Connector[]) => {
+    const seen = new Set<string>();
+    let total = 0;
+    for (const c of own) {
+      for (const { other } of c.conflicts) {
+        const key = `${other.from.edge.id}>${other.to.edge.id}`;
+        if (seen.has(key) || !samePhase(c.from.edge, other.from.edge) || !mustYield(c, other)) continue;
+        seen.add(key);
+        total += movements.get(other.from.edge)?.get(other.to.edge) ?? 0;
+      }
+    }
+    return total;
+  };
+  const out = new Map<string, LaneGroup>();
+  for (const [edge, of] of movements) {
+    const items = [...of].map(([to, flow]) => {
+      const all = edge.lanes.flatMap((l) => l.outgoing.filter((c) => c.to.edge === to));
+      // Un carril que desaparece al otro lado no añade capacidad: sus coches se incorporan a los demás.
+      const lasting = all.filter((c) => !c.laneDrop);
+      const connectors = lasting.length ? lasting : all;
+      const against = opposing(connectors);
+      const factor = against > 0 ? opposedTurn(against) : connectors[0]?.turn === "straight" ? 1 : TURN;
+      return { to: to.id, flow, weighted: flow * factor, lanes: connectors.map((c) => c.from.index) };
+    });
+    let worst: LaneGroup = { edge, next: [], flow: 0, load: 0 };
+    // Basta con mirar todos los subconjuntos: de un cruce salen muy pocas calles.
+    for (let bits = 1; bits < 1 << items.length; bits++) {
+      const group = items.filter((_, i) => (bits >> i) & 1);
+      const lanes = new Set(group.flatMap((m) => m.lanes)).size;
+      const load = group.reduce((a, m) => a + m.weighted, 0) / Math.max(1, lanes);
+      if (load > worst.load) worst = { edge, next: group.map((m) => m.to), flow: group.reduce((a, m) => a + m.flow, 0), load };
+    }
+    out.set(edge.id, worst);
+  }
+  return out;
+}
+
+/** Parte de la capacidad de su semáforo que usa cada grupo; por encima de 1, la cola crece sin fin. */
+export function saturationDegree(net: RoadNetwork, groups: Map<string, LaneGroup>, timings: Record<string, Partial<SignalTiming>>) {
+  return [...groups.values()].flatMap((group) => {
+    const { controllerId, phase } = group.edge.control;
+    if (!controllerId) return [];
+    const { yellow, allRed, green } = { ...net.controllers.get(controllerId)!.timing, ...timings[controllerId] };
+    const cycle = green.reduce((a, g) => a + g + yellow + allRed, 0);
+    return [{ group, degree: group.load / (SATURATION * (green[phase!] / cycle)) }];
+  });
+}
 
 /**
  * Plan de semáforos para una demanda: ciclo de Webster (1958) para el cruce más
@@ -17,10 +97,10 @@ const PLATOON = 0.85;
  */
 export function signalPlan(net: RoadNetwork, routes: RouteFlow[], o: { minCycle?: number; maxCycle?: number } = {}): Record<string, Partial<SignalTiming>> {
   const { minCycle = 80, maxCycle = 120 } = o;
-  const flows = edgeFlows(routes);
+  const groups = criticalGroups(routes);
   const controllers = [...net.controllers.values()];
   const load = new Map(controllers.map((c) => [c.id, c.phases.map((ids) =>
-    Math.max(0, ...ids.map((id) => (flows.get(id) ?? 0) / (net.edges.get(id)!.lanes.length * SATURATION))))]));
+    Math.max(0, ...ids.map((id) => (groups.get(id)?.load ?? 0) / SATURATION)))]));
   const lost = (id: string) => {
     const { phases, timing } = net.controllers.get(id)!;
     return phases.length * (timing.yellow + timing.allRed);

@@ -88,3 +88,17 @@ it("convierte la respuesta de Overpass", () => {
   expect(extract.ways).toEqual([{ id: 5, nodes: [1, 2], tags: { highway: "primary" } }]);
   expect(extract.restrictions).toEqual([{ kind: "no_u_turn", from: 5, via: 1, to: 5 }]);
 });
+
+it("en una bifurcación se llega a la calle principal desde todos los carriles", () => {
+  const fork = toy(
+    { 1: [-200, 0], 2: [0, 0], 3: [200, 30], 4: [200, -10] },
+    [
+      { id: 10, nodes: [1, 2], tags: { oneway: "yes", lanes: "2" } }, { id: 20, nodes: [2, 3], tags: { oneway: "yes", lanes: "3" } },
+      { id: 30, nodes: [2, 4], tags: { oneway: "yes", lanes: "1", highway: "residential" } },
+    ],
+  );
+  const net = buildNetwork(fork);
+  const lanesTo = (to: number) => edgeBetween(net, 1, 2).lanes.filter((l) => l.outgoing.some((c) => c.to.edge === edgeBetween(net, 2, to))).map((l) => l.index);
+  expect(lanesTo(3)).toEqual([0, 1]);
+  expect(lanesTo(4)).toEqual([0]);
+});

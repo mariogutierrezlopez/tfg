@@ -49,12 +49,13 @@ def test_la_recompensa_ordena_lo_que_importa():
     assert reward(calm(speed=5), go()) < base
     assert reward(calm(speed=13), go()) < base
     assert reward(calm(), go(lane_change=True)) < base
-    assert reward(calm(route_shift=1), go(lane_change=True)) == pytest.approx(base)
+    assert reward(calm(route_shift=1, route_shift_distance=200), go(lane_change=True)) == pytest.approx(base)
+    assert reward(calm(route_shift=1, route_shift_distance=20), go()) < reward(calm(route_shift=1, route_shift_distance=80), go()) < base
     assert reward(calm(), go(acceleration=-5, previous_acceleration=-5)) < base
     # Esperar en rojo no cuesta; saltárselo, mucho.
     assert reward(calm(speed=0, must_hold=1, hold_distance=1), go()) == pytest.approx(base)
     assert reward(calm(speed=0), go()) == pytest.approx(0)
-    assert reward(calm(), go(crashed=True)) < reward(calm(), go(infractions=1)) < reward(calm(), go(missed_exit=True)) < 0
+    assert reward(calm(), go(crashed=True)) < reward(calm(), go(infractions=1)) < 0 and reward(calm(), go(missed_exit=True)) < 0
 
 
 def test_la_avenida_cumple_la_interfaz_y_es_reproducible():

@@ -298,7 +298,12 @@ function imminentContact(v: SimVehicle, vehicles: SimVehicle[], leaderId?: strin
     const [mine, theirs] = still && v.speed >= 0.5 ? [bearing(v, u), Math.PI] : [bearing(v, u), bearing(u, v)];
     if (mine > theirs + 1e-6 || (Math.abs(mine - theirs) <= 1e-6 && v.id < u.id)) continue;
     // Al girar, el morro y la zaga de un vehículo largo barren más que su trayectoria.
-    const margin = still ? 0 : [v, u].some((x) => x.connector && x.model.length > 7) ? 0.6 : 0.15;
+    // Junto a uno parado se puede pasar cerca, salvo si es largo o está girando: su morro no sigue la línea.
+    const long = v.model.length > 7;
+    const turning = !!v.connector || Math.abs(v.headingError) > 0.1;
+    const margin = still
+      ? (long && turning ? 0.4 : long || turning ? 0.15 : 0)
+      : [v, u].some((x) => x.connector && x.model.length > 7) ? 0.6 : 0.15;
     for (let t = 0.4; t <= 2; t += 0.4) {
       if (!overlaps(predictCorners(v, t, margin, Math.max(v.speed, 1)), predictCorners(u, t, margin))) continue;
       return { distance: Math.max(0, v.speed * (t - 0.4) - 1), reason: "occupied", vehicleId: u.id };

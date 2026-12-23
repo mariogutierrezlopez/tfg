@@ -21,7 +21,8 @@ export interface PlacedSensor extends Sensor {
 /** Hora completa de cada día laborable: { sensor: { "2026-11-03": veh/h } } */
 export type Hours = Record<string, Record<string, number>>;
 
-export const HOUR = 8;
+/** Hora punta y hora valle. En Goya el tráfico apenas baja de 8 a 21 h: la valle es de noche. */
+export const HOURS = { peak: 8, offPeak: 22 };
 /** Festivos en Madrid de noviembre de 2026: Todos los Santos (trasladado) y la Almudena. */
 const HOLIDAYS = ["2026-11-02", "2026-11-09"];
 
@@ -38,11 +39,11 @@ export function readSensors(bbox: [number, number, number, number]): Sensor[] {
 }
 
 /** Media de los cuatro cuartos de hora; el día que falte alguno no se usa. */
-export async function readHours(zone: string, ids: string[]): Promise<Hours> {
-  const cache = `${DATA}/${zone}-${HOUR}h.json`;
+export async function readHours(zone: string, ids: string[], hour: number): Promise<Hours> {
+  const cache = `${DATA}/${zone}-${hour}h.json`;
   if (existsSync(cache)) return JSON.parse(readFileSync(cache, "utf8"));
   const wanted = new Set(ids);
-  const mark = ` ${String(HOUR).padStart(2, "0")}:`;
+  const mark = ` ${String(hour).padStart(2, "0")}:`;
   const found: Record<string, Record<string, number[]>> = {};
   const unzip = spawn("unzip", ["-p", `${DATA}/${MONTH.file}`], { stdio: ["ignore", "pipe", "inherit"] });
   for await (const line of createInterface({ input: unzip.stdout })) {
