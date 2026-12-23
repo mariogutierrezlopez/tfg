@@ -8,7 +8,8 @@ Simulador de tráfico en el navegador para probar y comparar modelos de conducci
 </p>
 
 - **Calles reales** de OpenStreetMap con carriles, semáforos, stops, cedas, glorietas, peatones y ciclistas.
-- **Calibrado con aforos del Ayuntamiento de Madrid**: en hora valle, el 100 % de los 21 sensores de calibración cumple GEH < 5; en hora punta, el 81 %. En los sensores reservados baja al 57 % y al 29 %.
+- **Flechas en cada carril y señales verticales**: en Goya y Cuzco, las reales del inventario del Ayuntamiento de Madrid.
+- **Calibrado con aforos del Ayuntamiento de Madrid**: en hora valle, el 100 % de los 21 sensores de calibración cumple GEH < 5; en hora punta, el 90 %. En los 7 reservados baja al 43 % y al 14 %.
 - **Agente entrenado con PPO** que conduce en el navegador con ONNX: conduce con más suavidad que el IDM, pero no lo supera, y necesita el supervisor. Se publican también sus fallos.
 - **Comparación por lotes** con varias semillas, media, desviación y exportación a CSV y JSON.
 - **Vista 3D y sensores virtuales**: cámara, segmentación, profundidad, cajas y lidar, con exportación de datos etiquetados.
@@ -26,6 +27,11 @@ No necesita claves ni cuentas.
     <td><img src="docs/img/zona-cuzco.jpg" alt="Castellana y plaza de Cuzco"><br><sub><b>Castellana y Cuzco</b>, con laterales, túnel y carril bici.</sub></td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/img/carriles-senales.jpg" alt="Cruce de Goya con Velázquez: flechas en los carriles y señales verticales" width="800"><br>
+  <sub>Goya con Velázquez. Las flechas indican lo que permite cada carril y las señales están donde dice el inventario municipal.</sub>
+</p>
 
 ## Vista 3D y sensores
 
@@ -90,6 +96,7 @@ npm run dev
 | `npm run build:headless` | Núcleo sin interfaz, para Python |
 | `npm run scenario:fetch -- nombre sur,oeste,norte,este` | Descarga una zona a `public/networks/` |
 | `npm run surroundings:fetch` | Descarga edificios del Catastro y árboles de las zonas de la galería |
+| `npm run signs:fetch -- goya` | Añade a una red de Madrid las señales del inventario municipal |
 | `npm run sensors -- goya --vehicle v1` | Graba lidar, cajas y poses sin abrir el navegador |
 | `npm run compare` | Repite la comparación de modelos (unos 4 minutos) |
 | `npm run madrid:download` | Descarga los aforos de Madrid a `data/` |
@@ -217,11 +224,11 @@ El error se mide con el **GEH**, que tiene en cuenta que fallar por 50 coches es
 
 | Sensores con GEH < 5 | Valle, sin calibrar | Valle, final | Punta, sin calibrar | Punta, final |
 |---|---|---|---|---|
-| 21 para calibrar | 100 % | **100 %** | 62 % | **81 %** |
-| 7 reservados | 57 % | **57 %** | 14 % | **29 %** |
-| 28, en 9 días reservados | 79 % | **86 %** | 57 % | **71 %** |
+| 21 para calibrar | 95 % | **100 %** | 57 % | **90 %** |
+| 7 reservados | 43 % | **43 %** | 14 % | **14 %** |
+| 28, en 9 días reservados | 75 % | **86 %** | 50 % | **71 %** |
 
-**El objetivo se cumple en valle y no en punta.** En los sensores reservados no se cumple en ninguna.
+**El objetivo se cumple en los sensores usados para calibrar, no en los reservados.** Por eso no se puede dar por buena en calles sin sensor. La demanda y el conductor se ajustaron con una versión anterior de las reglas de carril; las cifras son de la actual, sin volver a ajustar.
 
 Tres pasos:
 
@@ -246,7 +253,7 @@ $M$ es cada grupo de movimientos que comparte $n_M$ carriles, $e_m$ el peso de u
 
 **Lo que se aprendió.** La primera calibración colapsaba con cualquier conductor y se quedaba en el 52 % en punta. El fallo no era el IDM: los verdes repartían el tráfico de una calle entre todos sus carriles, aunque solo uno llevara a la salida. Había accesos al 154 % de su capacidad.
 
-**Por qué fallan los sensores reservados.** Hay 21 medidas y cientos de rutas posibles, así que muchos repartos distintos cuadran igual de bien. Antes incluso de simular, la demanda estimada en punta ya solo acierta 3 de los 7 reservados. Además, en punta el ajuste final mejora los sensores usados y sube el GEH de los reservados de 9,5 a 11,5: es sobreajuste. Haría falta una matriz origen-destino o más sensores.
+**Por qué fallan los sensores reservados.** Hay 21 medidas y cientos de rutas posibles, así que muchos repartos distintos cuadran igual de bien. Antes incluso de simular, la demanda estimada en punta ya solo acierta 3 de los 7 reservados. Además, en punta el ajuste final mejora los sensores usados y sube el GEH medio de los reservados de 9,3 a 11,0: es sobreajuste. Haría falta una matriz origen-destino o más sensores.
 
 ## Comparación de modelos
 
@@ -256,14 +263,14 @@ Escenario de Goya con todo el tráfico conducido por el mismo modelo. Media ± d
 
 | Modelo | Supervisor | Velocidad, km/h | Retraso, s/km | Conflictos | Choques | Infracciones | Ayudas |
 |---|---|---|---|---|---|---|---|
-| Normativo | Sí | 21,0 ± 0,3 | 82 ± 2 | 4 ± 2 | 0,0 ± 0,0 | 0,0 ± 0,0 | 17 ± 9 |
-| Prudente | Sí | 20,0 ± 0,4 | 92 ± 3 | 1 ± 1 | 0,0 ± 0,0 | 0,1 ± 0,3 | 11 ± 7 |
-| Decidido | Sí | 21,8 ± 0,4 | 76 ± 3 | 60 ± 12 | 0,0 ± 0,0 | 0,1 ± 0,3 | 3 ± 2 |
-| Calibrado | Sí | 21,0 ± 0,3 | 82 ± 2 | 67 ± 12 | 0,0 ± 0,0 | 0,0 ± 0,0 | 3 ± 2 |
-| highway-env IDM | Sí | 20,3 ± 0,9 | 88 ± 8 | 13 ± 4 | 0,0 ± 0,0 | 5,4 ± 2,4 | 536 ± 54 |
-| Agente RL | Sí | 16,8 ± 0,9 | 127 ± 11 | 53 ± 9 | 0,0 ± 0,0 | 0,2 ± 0,4 | 407 ± 58 |
-| highway-env IDM | No | 38,5 ± 0,3 | 6 ± 0 | 67 ± 12 | 25,8 ± 4,9 | 337,4 ± 21,8 | – |
-| Agente RL | No | 20,4 ± 0,7 | 90 ± 6 | 54 ± 8 | 27,2 ± 4,0 | 115,3 ± 15,6 | – |
+| Normativo | Sí | 21,0 ± 0,2 | 83 ± 1 | 4 ± 2 | 0,0 ± 0,0 | 0,0 ± 0,0 | 16 ± 8 |
+| Prudente | Sí | 19,9 ± 0,4 | 92 ± 3 | 1 ± 2 | 0,0 ± 0,0 | 0,1 ± 0,3 | 10 ± 7 |
+| Decidido | Sí | 21,7 ± 0,3 | 77 ± 2 | 59 ± 9 | 0,0 ± 0,0 | 0,1 ± 0,3 | 2 ± 2 |
+| Calibrado | Sí | 20,9 ± 0,4 | 83 ± 2 | 69 ± 9 | 0,0 ± 0,0 | 0,0 ± 0,0 | 2 ± 1 |
+| highway-env IDM | Sí | 20,4 ± 1,0 | 88 ± 9 | 11 ± 5 | 0,0 ± 0,0 | 5,9 ± 2,5 | 535 ± 52 |
+| Agente RL | Sí | 16,7 ± 0,8 | 127 ± 10 | 54 ± 9 | 0,0 ± 0,0 | 0,2 ± 0,4 | 406 ± 51 |
+| highway-env IDM | No | 38,5 ± 0,4 | 6 ± 1 | 60 ± 17 | 27,1 ± 4,7 | 330,2 ± 21,9 | – |
+| Agente RL | No | 20,5 ± 0,8 | 89 ± 6 | 51 ± 10 | 27,0 ± 3,5 | 117,9 ± 15,5 | – |
 
 - Sin supervisor, los cuatro modelos basados en IDM y MOBIL apenas cambian; highway-env y el agente, sí. highway-env no conoce las señales, y el agente se entrenó entre tráfico normativo, no rodeado de copias suyas.
 - Conducir pegado se paga en seguridad: «Decidido» y «Calibrado» multiplican los conflictos por más de 15 frente al normativo.
@@ -295,12 +302,12 @@ Todos los términos están en [ml/agent/reward.py](ml/agent/reward.py). Usa la m
 | | Agente | Agente con supervisor | IDM | IDM con supervisor |
 |---|---|---|---|---|
 | Episodios con choque | 3 % | 0 % | 0 % | 0 % |
-| Velocidad media | 26,5 km/h | 25,8 km/h | 27,1 km/h | 27,1 km/h |
-| Recompensa media (desv. típica) | 68,3 (33,4) | 74,7 (27,4) | 84,3 (25,1) | 84,2 (25,1) |
-| Semáforos en rojo | 20 | 0 | 0 | 0 |
+| Velocidad media | 26,7 km/h | 26,0 km/h | 27,1 km/h | 27,1 km/h |
+| Recompensa media (desv. típica) | 68,5 (33,4) | 74,8 (27,6) | 84,1 (25,2) | 83,9 (25,2) |
+| Semáforos en rojo | 19 | 0 | 0 | 0 |
 | Desvíos perdidos | 19 | 17 | 4 | 4 |
-| Frenadas bruscas por km | 0,61 | 0,44 | 0,96 | 0,92 |
-| Ayudas del supervisor por km | – | 1,35 | – | 0,06 |
+| Frenadas bruscas por km | 0,54 | 0,45 | 1,10 | 1,12 |
+| Ayudas del supervisor por km | – | 1,36 | – | 0,10 |
 
 ![Curvas de entrenamiento en las calles](ml/results/curvas-calles.png)
 
@@ -325,7 +332,9 @@ Es una web estática: Vercel detecta Vite y no hay que configurar nada más. El 
 - Los tiempos de los semáforos y las cantidades de peatones y ciclistas son supuestos: no se publican. La interfaz lo indica.
 - Donde OpenStreetMap no indica la prioridad, se deduce de la importancia de las calles.
 - Solo se simula la circulación por la derecha.
-- La calibración no alcanza el objetivo en hora punta ni en los sensores reservados. En punta, además, las colas crecen: al acabar esperan fuera unos 440 vehículos.
+- El carril bus no está reservado: circulan todos por él, y sus señales no se muestran.
+- El inventario de señales no dice hacia dónde mira cada una: se deduce. Fuera de Madrid se deducen también las señales.
+- La calibración no alcanza el objetivo en los sensores reservados. En punta, además, las colas crecen: al acabar esperan fuera unos 300 vehículos.
 - Con tráfico muy denso puede haber bloqueos. Se deshacen retirando un vehículo, y las métricas lo cuentan.
 - La misma semilla se repite exactamente en el mismo navegador; entre navegadores distintos puede variar el último decimal.
 - La vista 3D es plana: todo está a la altura cero, también los túneles y los pasos elevados. La anchura de las aceras es un supuesto.
@@ -341,6 +350,7 @@ Este proyecto se ha desarrollado con la ayuda de Claude Code (Anthropic) como as
 ## Datos, licencias y créditos
 
 - Tráfico: **Origen de los datos: Ayuntamiento de Madrid**, [intensidad de tráfico](https://datos.madrid.es/dataset/208627-0-transporte-ptomedida-historico), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Elaboración propia a partir de los laborables de noviembre de 2026.
+- Señales verticales: **Origen de los datos: Ayuntamiento de Madrid**, [señalización vertical](https://datos.madrid.es/dataset/300273-0-senales-verticales), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Fichero del 10 de julio de 2026, filtrado y con los códigos simplificados. Los dibujos son propios.
 - Alturas de los edificios: **Dirección General del Catastro**, [servicio INSPIRE de edificios](https://www.catastro.hacienda.gob.es/webinspire/index.html), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Transformadas a partir del número de plantas. En las zonas que se descargan al momento son de OpenStreetMap.
 - Vista 3D y ZIP: [three.js](https://threejs.org) y [fflate](https://github.com/101arrowz/fflate), con licencia MIT. Los modelos 3D son propios.
 - Calles y mapa: © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Teselas de [OpenFreeMap](https://openfreemap.org), buscador [Photon](https://photon.komoot.io) y descargas por [Overpass](https://overpass-api.de). Son servicios públicos: para un uso intensivo conviene alojar los propios.

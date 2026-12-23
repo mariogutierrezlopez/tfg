@@ -28,6 +28,28 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Qué enseñó.** La primera comparación dio 347 ayudas del supervisor para «Prudente», frente a 21 del normativo. El perfil de velocidad en curva supone una frenada que ese estilo no se permitía. Se corrigió el estilo y quedó una prueba.
 
+## Carriles y señales
+
+**Qué carril gira.** Manda la etiqueta `turn:lanes` de OpenStreetMap. Un carril sin flecha se trataba como «vale para todo», así que se podía girar a la izquierda desde el centro. Ahora solo sirve para seguir recto. Sin etiquetas, cada giro sale del carril de su lado. Si el del borde no tiene flecha (suele ser de bus, y aquí circulan todos por él), el giro se hace desde el borde: de otro modo, se cruzaría por delante de quien sigue recto. Una prueba recorre las cuatro zonas y comprueba que ningún giro cruza la trayectoria del carril de al lado.
+
+**Cuándo se cambia de carril.** Los cambios que no pide la ruta tienen que acabar 10 m antes del cruce, y entre dos pasan al menos 10 s. Antes, MOBIL iba y volvía por ganancias mínimas y muchos cambios terminaban dentro del cruce. En 150 s de Goya en hora punta:
+
+| | Antes | Después |
+|---|---|---|
+| Cambios por km | 4,8 | 2,9 |
+| Sin acabar al llegar al final del tramo | 251 | 41 |
+| Ida y vuelta en menos de 15 s | 248 | 50 |
+
+De los 41 sin acabar, 35 están donde la calle sigue recta sin cruce, y ahí no molestan; los otros 6 son obligados por la ruta o empezaron con sitio justo. Casi todos los de ida y vuelta ocurren entre los 10 y los 15 s. Se descartó prohibir todo cambio cerca del cruce: quien necesita girar y no encuentra hueco bloquearía la calle.
+
+**Flechas del suelo.** Se pintan a partir de los giros que la simulación permite, no de la etiqueta: lo que se ve es lo que hacen los coches. El carril que sobra y solo tiene salida de emergencia no lleva flecha. No pisan los pasos de cebra: si el tramo es corto, van en el anterior.
+
+**Señales verticales.** En Goya y Cuzco son las del [inventario municipal](https://datos.madrid.es/dataset/300273-0-senales-verticales): posición real del poste y código del catálogo. No dice hacia dónde mira cada una, así que se orientan hacia quien llega por la calle más cercana. Como control, más del 80 % de las «entrada prohibida» reales están donde la red tiene el final de una calle de sentido único, y con la misma orientación. El inventario solo cubre Madrid: en las demás zonas se deducen de las reglas de OpenStreetMap (sentidos, giros prohibidos, límites, glorietas y pasos), y la interfaz lo marca como supuesto.
+
+Se omiten carga y descarga, reservas y carteles, que no regulan la circulación. Las de carril bus también, porque la simulación no lo reserva: mostrarlas sería enseñar una norma que los coches incumplen.
+
+**Las señales no cambian la simulación.** Los coches ya cumplen esas reglas por la red. Son información para quien mira y objetos para los sensores.
+
 ## Peatones y ciclistas
 
 **De dónde salen.** Los pasos son los nudos `crossing` de OpenStreetMap, y las vías ciclistas, las calles `cycleway` y las etiquetas `shared_lane` o `lane`. Un peatón o una bici de carril segregado recorre un trayecto propio que corta los carriles. En los ciclocarriles, la bici es un vehículo más, porque es así como circula: los coches la siguen o la adelantan. Los carriles bici pintados se tratan igual que los ciclocarriles.
@@ -70,7 +92,11 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Ruido.** Con una ventana corta, el azar de las llegadas basta para suspender: la desviación del GEH es de unos 3,5 en 5 minutos y de 1 en una hora. Por eso el resultado final suma una hora entre tres semillas distintas de las usadas para ajustar.
 
-**Resultado y limitación.** En valle, el 100 % de los sensores de calibración cumple GEH < 5; en punta, el 81 % (antes, el 52 %). En los reservados, el 57 % y el 29 %. No se hizo otro intento porque el límite está en los datos: con 21 medidas y cientos de rutas, la demanda estimada para la punta falla 4 de los 7 reservados antes de simular nada. En punta, el ajuste de demanda empeora los reservados (GEH medio de 9,5 a 11,5), señal clara de sobreajuste. Lo que ayudaría es una matriz origen-destino o más sensores, no más vueltas al ajuste.
+**Resultado y limitación.** En valle, el 100 % de los sensores de calibración cumple GEH < 5; en punta, el 90 %. En los 7 reservados, el 43 % y el 14 %. No se hizo otro intento porque el límite está en los datos: con 21 medidas y cientos de rutas, la demanda estimada para la punta falla 4 de los 7 reservados antes de simular nada. En punta, el ajuste de demanda empeora los reservados (GEH medio de 9,3 a 11,0), señal clara de sobreajuste. Lo que ayudaría es una matriz origen-destino o más sensores, no más vueltas al ajuste.
+
+**Medido otra vez, sin reajustar.** Al corregir los carriles se repitió la medida con la demanda, los semáforos y el conductor que ya había (`npm run madrid:calibrate -- evaluar`). En punta, los sensores de calibración pasaron del 81 % al 90 % y los reservados, del 29 % al 14 %; en valle, estos bajaron del 57 % al 43 %. Con 7 sensores reservados, cada uno son 14 puntos.
+
+**Pendiente: choques.** Entre las 18 simulaciones de la calibración, los choques pasaron de 10 a 17 tras cambiar las reglas de carril. Son pocos para distinguirlo del azar, y falta comparar las dos versiones con las mismas semillas.
 
 ## Agente de aprendizaje por refuerzo
 
@@ -116,6 +142,8 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 120 es el tope de la pantalla, no del programa.
 
 **Peso.** La carga inicial pasa de 397 a 409 kB comprimidos. El 3D son 162 kB aparte y los edificios de cada zona, entre 22 y 173 kB; solo se descargan al activarlo. La web entera pasa de 17,8 a 19,5 MB, de los que 14,8 son el intérprete de ONNX.
+
+**Cambiar de vista es inmediato.** La inclinación era una animación de 350 ms, y seguir a un coche recoloca el mapa en cada fotograma, lo que la cancelaba: el 3D se quedaba plano. Ahora se aplica de golpe. Al volver a 2D se recupera el giro que tenía el mapa. Además, un error al dibujar ya no detiene el bucle, y si el sistema reinicia la tarjeta gráfica se pasa a 2D con un aviso.
 
 **La vista solo lee.** Las pruebas reproducen Goya sin interfaz, con el dibujo 2D y con la escena 3D y sus sensores: la telemetría sale igual byte a byte.
 

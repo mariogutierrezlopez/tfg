@@ -63,20 +63,20 @@ La primera tanda en avenidas usó la recompensa anterior (perder un desvío cost
 | | Agente | Agente con supervisor | IDM | IDM con supervisor |
 |---|---|---|---|---|
 | Episodios con choque | 3 % | 0 % | 0 % | 0 % |
-| Velocidad media | 26,5 km/h | 25,8 km/h | 27,1 km/h | 27,1 km/h |
-| Recompensa media (desv. típica) | 68,3 (33,4) | 74,7 (27,4) | 84,3 (25,1) | 84,2 (25,1) |
-| Semáforos en rojo | 20 | 0 | 0 | 0 |
+| Velocidad media | 26,7 km/h | 26,0 km/h | 27,1 km/h | 27,1 km/h |
+| Recompensa media (desv. típica) | 68,5 (33,4) | 74,8 (27,6) | 84,1 (25,2) | 83,9 (25,2) |
+| Semáforos en rojo | 19 | 0 | 0 | 0 |
 | Desvíos perdidos | 19 | 17 | 4 | 4 |
-| Frenadas bruscas por km | 0,61 | 0,44 | 0,96 | 0,92 |
-| Ayudas del supervisor por km | – | 1,35 | – | 0,06 |
+| Frenadas bruscas por km | 0,54 | 0,45 | 1,10 | 1,12 |
+| Ayudas del supervisor por km | – | 1,36 | – | 0,10 |
 
 La media esconde diferencias grandes entre zonas. Esto es el agente:
 
 | Zona | Km sin supervisor | Rojos por km sin supervisor | Episodios con choque sin supervisor | Ayudas por km con supervisor |
 |---|---|---|---|---|
-| Goya | 13,6 | 1,03 | 10 % de 20 | 2,35 |
-| Castellana y Cuzco | 16,0 | 0,38 | 0 % de 22 | 1,14 |
-| Pozuelo | 19,8 | 0,00 | 4 % de 27 | 1,85 |
+| Goya | 14,0 | 0,93 | 10 % de 20 | 2,57 |
+| Castellana y Cuzco | 15,9 | 0,38 | 0 % de 22 | 1,08 |
+| Pozuelo | 19,8 | 0,00 | 4 % de 27 | 1,80 |
 | Glorieta de la UPM | 27,4 | 0,00 | 0 % de 31 | 0,62 |
 
 **En las avenidas de highway-env** el agente final choca en el 34 % de los episodios; el IDM, en ninguno. Al afinarlo en las calles olvidó parte de lo aprendido antes. No conviene usarlo fuera del simulador.
