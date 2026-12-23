@@ -2,14 +2,16 @@ import { describe, expect, it } from "vitest";
 import { Random } from "../src/core/random";
 import { CLASS_ID } from "../src/core/scene/classes";
 import { buildScene, type SceneObject, type StaticScene } from "../src/core/scene/scene";
+import { SHAPES, type ShapeId } from "../src/core/scene/shapes";
 import type { Surroundings } from "../src/core/scene/surroundings";
 import { detectBoxes } from "../src/core/sensors/boxes";
 import { extrinsics, intrinsics, pixelRay, project, sensorPose } from "../src/core/sensors/camera";
 import { SensorSuite } from "../src/core/sensors/capture";
-import { defaultSensors, type CameraConfig, type LidarConfig } from "../src/core/sensors/config";
+import { defaultSensors, withPatch, type CameraConfig, type LidarConfig } from "../src/core/sensors/config";
 import { frameInfo } from "../src/core/sensors/frame";
 import { raysOf, scanLidar } from "../src/core/sensors/lidar";
 import { RayScene, WallIndex } from "../src/core/sensors/raycast";
+import { shapeGeometry } from "../src/view3d/geometry";
 import { gallery, readJson, run } from "./helpers";
 
 const mount = { x: 0, y: 0, z: 1.5, yaw: 0, pitch: 0 };
@@ -189,5 +191,36 @@ describe("sensores en una zona real", () => {
       expect(x + w).toBeLessThanOrEqual(480 + 1e-6);
       expect(y + h).toBeLessThanOrEqual(270 + 1e-6);
     }
+  });
+});
+
+describe("coherencia", () => {
+  it.each(Object.keys(SHAPES) as ShapeId[])("la malla de «%s» y el volumen que toca el lidar son el mismo", (shape) => {
+    // Sin detalles: faros y matrículas son adornos de milímetros que el lidar no mira.
+    const position = shapeGeometry(shape, false).getAttribute("position");
+    const object = { ...thing("a", 0, 0, shape), cls: CLASS_ID.vehicle };
+    const eye = { x: 30, y: 17, z: 9 };
+    const rays = new RayScene(new WallIndex(EMPTY), [object], eye, 100);
+    let checked = 0;
+    for (let i = 0; i < position.count; i += 3) {
+      // El centro de cada triángulo está en la superficie: el rayo hacia él choca ahí o antes, si algo lo tapa.
+      const c = [0, 1, 2].map((k) => ([0, 1, 2].reduce((s, j) => s + position.array[(i + j) * 3 + k], 0)) / 3);
+      const d = [c[0] - eye.x, c[1] - eye.y, c[2] - eye.z];
+      const length = Math.hypot(...d);
+      const hit = rays.cast(d[0] / length, d[1] / length, d[2] / length, 100);
+      if (!hit) continue;
+      expect(hit.distance).toBeLessThan(length + 1e-3);
+      if (Math.abs(hit.distance - length) < 1e-3) checked++;
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  it("los ajustes parciales se combinan con los normales y los absurdos se rechazan", () => {
+    const base = defaultSensors("car");
+    const patched = withPatch(base, { lidar: { channels: 64, mount: { z: 2 } } });
+    expect(patched.lidar).toEqual({ ...base.lidar, channels: 64, mount: { ...base.lidar.mount, z: 2 } });
+    expect(patched.camera).toEqual(base.camera);
+    expect(() => withPatch(base, { camera: { fov: 200 } })).toThrow("camera.fov");
+    expect(() => withPatch(base, { lidar: { range: Number.NaN } })).toThrow("lidar.range");
   });
 });
