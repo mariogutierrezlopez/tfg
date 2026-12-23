@@ -81,6 +81,17 @@ describe("redes ONNX", () => {
     expect(w.finished.reduce((n, v) => n + v.stats.infractions, 0)).toBe(0);
   });
 
+  it("el agente RL conduce entre el tráfico de Goya sin choques con supervisor", async () => {
+    const model = await OnnxModel.load(ort, file("public/models/agente-rl.onnx"), parseManifest(readJson("public/models/agente-rl.json")));
+    const registry = new DriverRegistry();
+    registry.add(onnxDefinition("agente-rl", model));
+    const w = gallery("goya", { ...drivenBy("goya", "agente-rl"), traffic: { flow: 900, driver: "agente-rl", maxVehicles: 60 } }, registry);
+    while (w.time < 120) await w.tick();
+    expect(w.events.filter((e) => e.kind === "collision")).toEqual([]);
+    // No basta con no chocar: parado tampoco chocaría.
+    expect(w.monitor.metrics().meanSpeedKmh).toBeGreaterThan(14);
+  });
+
   it("rechaza fichas incorrectas", () => {
     expect(() => parseManifest({ format: "otro" })).toThrow(/format/);
     expect(() => parseManifest({ format: "tfg-sim/onnx@1", observation: "x" })).toThrow(/Observación/);

@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { candidateRoutes, demandTotal, edgeFlows, estimateDemand, packDemand, unpackDemand } from "../src/core/calibration/demand";
+import { candidateRoutes, demandTotal, edgeFlows, estimateDemand, packDemand, unpackDemand, type MovementCap } from "../src/core/calibration/demand";
 import { fit, geh } from "../src/core/calibration/geh";
-import { signalPlan } from "../src/core/calibration/webster";
+import { criticalGroups, signalPlan } from "../src/core/calibration/webster";
 import { buildNetwork } from "../src/core/network/build";
 import { cycleLength } from "../src/core/network/signals";
 import type { OsmExtract } from "../src/core/network/osm";
 import { parseScenario } from "../src/core/scenario/io";
+import { cross, edgeBetween } from "./helpers";
 
 const osm = JSON.parse(readFileSync("public/networks/goya.json", "utf8")) as OsmExtract;
 const net = buildNetwork(osm);
@@ -72,6 +73,33 @@ describe("plan de semáforos", () => {
       expect(offset).toBeGreaterThanOrEqual(0);
       expect(offset).toBeLessThan(cycles[0]);
     }
+  });
+});
+
+describe("capacidad por grupos de carriles", () => {
+  const junction = buildNetwork(cross({ oneway: "yes", lanes: "2" }, { oneway: "yes" }), {});
+  const [from, ahead, side] = [edgeBetween(junction, 1, 2), edgeBetween(junction, 2, 3), edgeBetween(junction, 2, 5)];
+
+  it("si solo un carril permite girar, todos los que giran van por él", () => {
+    const group = criticalGroups([{ route: [from, ahead], flow: 200 }, { route: [from, side], flow: 700 }]).get(from.id)!;
+    expect(group.next).toEqual([side.id]);
+    // Repartido entre los dos carriles parecería la mitad.
+    expect(group.load).toBeCloseTo(700 * 1.25);
+  });
+
+  it("los que siguen recto se reparten entre todos", () => {
+    expect(criticalGroups([{ route: [from, ahead], flow: 800 }]).get(from.id)!.load).toBeCloseTo(400);
+  });
+
+  it("la demanda no supera el tope de un movimiento", () => {
+    // Una calle con varias salidas: si solo hubiera una, el aforo y el tope se contradirían.
+    const exits = (e: (typeof routes)[number][number]) => new Set(routes.filter((r) => r[0] === e && r[1]).map((r) => r[1]));
+    const from = routes.map((r) => r[0]).find((e) => exits(e).size > 1)!;
+    const [to] = exits(from);
+    const through = (movements: MovementCap[]) => estimateDemand(routes, [{ edgeId: from.id, flow: 900 }], () => 1, { movements })
+      .filter(({ route }) => route.some((e, i) => e === from && route[i + 1] === to)).reduce((a, f) => a + f.flow, 0);
+    expect(through([])).toBeGreaterThan(150);
+    expect(through([{ edgeId: from.id, next: [to.id], limit: 100 }])).toBeLessThan(110);
   });
 });
 

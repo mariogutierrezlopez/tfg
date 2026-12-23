@@ -1,3 +1,4 @@
+import calibrated from "./calibrated.json";
 import { HighwayEnvDriver } from "./highwayEnv";
 import { NormativeDriver, STYLES } from "./normative";
 import { OnnxDriver, type OnnxModel } from "./onnx";
@@ -21,6 +22,11 @@ export const BUILTIN_DRIVERS: DriverDefinition[] = [
     id: "assertive", name: "Decidido", kind: "builtin",
     description: "Como el normativo, con menos distancia y más aceleración.",
     create: () => new NormativeDriver(STYLES.assertive),
+  },
+  {
+    id: "calibrated", name: "Calibrado", kind: "builtin",
+    description: "El normativo con los parámetros que mejor reproducen los aforos de Madrid.",
+    create: () => new NormativeDriver(calibrated),
   },
   {
     id: "highway-env", name: "highway-env IDM", kind: "builtin",

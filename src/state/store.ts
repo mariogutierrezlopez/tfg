@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { runBenchmark, type BenchmarkResult } from "../core/analysis/benchmark";
-import { DriverRegistry } from "../core/drivers/registry";
+import { BUILTIN_DRIVERS, DriverRegistry } from "../core/drivers/registry";
 import type { DriverDefinition } from "../core/drivers/types";
 import type { LngLat } from "../core/geometry/vector";
 import { buildNetwork } from "../core/network/build";
@@ -9,6 +9,7 @@ import { routeBetween } from "../core/network/routing";
 import type { ControlKind, RoadNetwork, SignalTiming } from "../core/network/types";
 import { VEHICLE_COLORS } from "../core/scenario/io";
 import type { Scenario, VehicleSpec } from "../core/scenario/types";
+import { agentDefinition } from "../data/agent";
 import { forgetModel, importModels, restoreModels } from "../data/models";
 import { runBatch as runBatchJobs } from "../data/batch";
 import type { BatchRun, BatchSettings } from "../core/analysis/batch";
@@ -89,7 +90,7 @@ export interface AppState {
   notify(text: string, tone?: "info" | "error"): void;
 }
 
-export const registry = new DriverRegistry();
+export const registry = new DriverRegistry([...BUILTIN_DRIVERS, agentDefinition]);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NO_BENCHMARK: Benchmark = { running: false, progress: 0, results: [], vehicleId: null, vehicleName: "", runs: 0 };
 const NO_BATCH: Batch = { running: false, progress: 0, runs: [], settings: null, scenario: null, names: {} };

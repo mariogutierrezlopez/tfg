@@ -1,3 +1,4 @@
+import type { World } from "../core/simulation/world";
 import { useEffect, useMemo, useState } from "react";
 import { bicycleRoutes } from "../core/network/routing";
 import { WEATHER, type Weather } from "../core/vehicle/types";
@@ -78,6 +79,7 @@ export function ScenarioPanel() {
       <section>
         <h2>Tráfico</h2>
         <TrafficControls key={scenario.id} traffic={scenario.traffic} available={available} onChange={(traffic) => update({ traffic })} />
+        {(available.pedestrians || available.cyclists) && world && <OnTheStreet world={world} />}
       </section>
 
       <section>
@@ -169,8 +171,20 @@ function TrafficControls({ traffic, available, onChange }: { traffic: TrafficSpe
       {available.pedestrians && <Slider label="Peatones que cruzan" min={0} max={6000} step={100} value={pedestrians} onChange={setPedestrians} format={perHour} />}
       {available.cyclists && <Slider label="Ciclistas" min={0} max={600} step={20} value={cyclists} onChange={setCyclists} format={perHour} />}
       {available.pedestrians || available.cyclists
-        ? <Assumption>No hay recuentos abiertos por cruce: las cantidades son tuyas y se reparten al azar entre los pasos y vías ciclistas de OpenStreetMap.</Assumption>
+        ? <Assumption>No hay recuentos abiertos por cruce: las cantidades son tuyas, para toda la zona, y se reparten al azar entre los pasos y vías ciclistas de OpenStreetMap.</Assumption>
         : <p className="hint">Esta zona no tiene pasos de peatones ni vías ciclistas en OpenStreetMap, o se guardó antes de que se leyeran.</p>}
     </>
+  );
+}
+
+/** Leyenda de los colores del mapa. Con pocos por hora en toda la zona, casi nunca hay uno a la vista. */
+function OnTheStreet({ world }: { world: World }) {
+  const walking = world.vulnerable.users.filter((u) => u.kind === "pedestrian").length;
+  const cycling = world.vulnerable.users.length - walking + world.vehicles.filter((v) => v.model.id === "bicycle").length;
+  return (
+    <ul className="legend" aria-label="Ahora mismo en toda la zona">
+      <li><i className="dot-key pedestrian" aria-hidden />{walking} {walking === 1 ? "peatón" : "peatones"} ahora</li>
+      <li><i className="dot-key cyclist" aria-hidden />{cycling} {cycling === 1 ? "ciclista" : "ciclistas"} ahora</li>
+    </ul>
   );
 }

@@ -93,6 +93,10 @@ def main() -> None:
         for (kind, policy, supervised), parts in pending:
             runs = sorted((e for part in parts for e in part.result()), key=lambda e: e["seed"])
             row = {"env": kind, "policy": "idm" if policy == "idm" else "agent", "supervised": supervised, **summary(runs)}
+            zones = sorted({r["scenario"] for r in runs if r["scenario"]})
+            if zones:
+                # La media esconde diferencias grandes: Goya está llena de semáforos y la glorieta no tiene.
+                row["by_scenario"] = {z: summary([r for r in runs if r["scenario"] == z]) for z in zones}
             results.append(row)
             print(json.dumps(row, ensure_ascii=False), flush=True)
     if args.out:

@@ -204,3 +204,5 @@ a { color: var(--accent); }
   * { transition: none !important; }
   .spinner { animation-duration: 3s; }
 }
+.dot-key.pedestrian { background: #b4236b; border-color: #b4236b; }
+.dot-key.cyclist { background: #0f766e; border-color: #0f766e; }

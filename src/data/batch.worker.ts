@@ -1,9 +1,10 @@
 import { runJob, type BatchJob, type BatchRun, type BatchSettings } from "../core/analysis/batch";
-import { DriverRegistry } from "../core/drivers/registry";
+import { BUILTIN_DRIVERS, DriverRegistry } from "../core/drivers/registry";
 import { buildNetwork } from "../core/network/build";
 import type { OsmExtract } from "../core/network/osm";
 import type { RoadNetwork } from "../core/network/types";
 import type { Scenario } from "../core/scenario/types";
+import { agentDefinition } from "./agent";
 import { restoreModels } from "./models";
 
 export type BatchRequest =
@@ -18,7 +19,7 @@ onmessage = async ({ data }: MessageEvent<BatchRequest>) => {
   if (data.kind === "setup") {
     const { extract, scenario, settings } = data;
     ready = (async () => {
-      const registry = new DriverRegistry();
+      const registry = new DriverRegistry([...BUILTIN_DRIVERS, agentDefinition]);
       // Los modelos importados están en el almacén local, que el worker también puede leer.
       (await restoreModels()).forEach((d) => registry.add(d));
       return { network: buildNetwork(extract, scenario.overrides), scenario, settings, registry };

@@ -11,6 +11,8 @@ import { useApp } from "../state/store";
 
 export const SIGNAL_COLOR: Record<SignalState, string> = { green: "#1a9a55", yellow: "#e0a100", red: "#d1342f" };
 const ACCENT = "#1457a8";
+/** El mismo en los carriles bici y en la calzada. */
+const BICYCLE_COLOR = "#0f766e";
 const SIGN_ZOOM = 15.6;
 
 /** Transformación de metros locales a píxeles de pantalla (el mapa no se inclina). */
@@ -162,12 +164,12 @@ export class Overlay {
     const { ctx } = this;
     this.local(v);
     for (const { user, pose } of engine.vulnerable()) {
-      ctx.fillStyle = user.kind === "pedestrian" ? "#b4236b" : "#0f766e";
+      ctx.fillStyle = user.kind === "pedestrian" ? "#b4236b" : BICYCLE_COLOR;
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 1 / v.scale;
+      ctx.lineWidth = 1.5 / v.scale;
       ctx.beginPath();
-      if (user.kind === "pedestrian") ctx.arc(pose.x, pose.y, Math.max(0.35, 3.2 / v.scale), 0, 2 * Math.PI);
-      else ctx.ellipse(pose.x, pose.y, Math.max(0.9, 4 / v.scale), Math.max(0.35, 1.8 / v.scale), pose.heading, 0, 2 * Math.PI);
+      if (user.kind === "pedestrian") ctx.arc(pose.x, pose.y, Math.max(0.35, 5 / v.scale), 0, 2 * Math.PI);
+      else ctx.ellipse(pose.x, pose.y, Math.max(0.9, 7 / v.scale), Math.max(0.35, 3 / v.scale), pose.heading, 0, 2 * Math.PI);
       ctx.fill();
       ctx.stroke();
     }
@@ -302,13 +304,14 @@ export class Overlay {
     this.local(v);
     ctx.translate(pose.x, pose.y);
     ctx.rotate(pose.heading);
-    // De lejos se agranda un poco para que se siga viendo.
-    const zoom = Math.max(1, (own ? 11 : 7) / (4.5 * v.scale));
+    const bicycle = model.id === "bicycle" && !own;
+    // De lejos se agranda un poco para que se siga viendo; una bici, más, porque es mucho menor que un coche.
+    const zoom = bicycle ? Math.max(1, 14 / (model.length * v.scale)) : Math.max(1, (own ? 11 : 7) / (4.5 * v.scale));
     ctx.scale(zoom, zoom);
     const [l, w] = [model.length / 2, model.width / 2];
     ctx.beginPath();
     ctx.roundRect(-l, -w, 2 * l, 2 * w, Math.min(0.55, w * 0.7));
-    ctx.fillStyle = vehicle.crashedAt >= 0 ? "#d1342f" : vehicle.color;
+    ctx.fillStyle = vehicle.crashedAt >= 0 ? "#d1342f" : bicycle ? BICYCLE_COLOR : vehicle.color;
     ctx.fill();
     if (v.scale < 3) return;
     ctx.lineWidth = 0.08;

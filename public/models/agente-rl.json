@@ -1,0 +1,11 @@
+{
+  "format": "tfg-sim/onnx@1",
+  "name": "Agente RL",
+  "description": "PPO entrenado en highway-env y en las calles del simulador. Ver ml/README.md.",
+  "observation": "tfg-sim/obs@1",
+  "action": "continuous",
+  "accelerationRange": [
+    -5.0,
+    3.0
+  ]
+}

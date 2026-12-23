@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "build:headless": "esbuild headless/server.ts --bundle --platform=node --format=esm --outfile=python/tfg_sim/core.mjs",
     "scenario:fetch": "tsx scripts/fetch-network.ts",
+    "compare": "tsx scripts/compare.ts",
     "madrid:download": "tsx scripts/madrid/download.ts",
     "madrid:calibrate": "tsx scripts/madrid/calibrate.ts"
   },
@@ -40,5 +41,8 @@
     "typescript-eslint": "^8.77.0",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

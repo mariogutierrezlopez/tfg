@@ -46,7 +46,7 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 ## Datos reales de Madrid
 
-**Qué se mide.** Intensidad de los sensores del Ayuntamiento (datos abiertos, CC BY 4.0) en los laborables de noviembre de 2026, de 8 a 9 h, en la zona de Goya. Los ficheros originales no están en el repositorio: `npm run madrid:download` los baja. Se guardan solo los resultados.
+**Qué se mide.** Intensidad de los sensores del Ayuntamiento (datos abiertos, CC BY 4.0) en los laborables de noviembre de 2026, en la zona de Goya. Hay dos horas: la punta (de 8 a 9) y una valle. Aquí no hay valle a mediodía, porque de 8 a 21 h el tráfico apenas baja, así que se usa de 22 a 23 h, con un 60 % del tráfico de la punta. Los ficheros originales no están en el repositorio: `npm run madrid:download` los baja. Se guardan solo los resultados.
 
 **GEH y no solo porcentaje.** Fallar por 50 coches es grave en una calle de 100 y nada en una de 3000. GEH pondera las dos cosas: `√(2(s−o)²/(s+o))`. El objetivo habitual (DMRB, FHWA) es GEH < 5 en el 85 % de los sensores.
 
@@ -54,13 +54,37 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Dos comprobaciones con datos reservados.** Uno de cada cuatro sensores y la mitad de los días no se usan para calibrar. Un buen ajuste en los sensores usados dice poco: hay muchas más rutas que sensores.
 
-**Semáforos: supuesto.** Los tiempos reales no se publican. Se calculan para esa demanda con el ciclo de Webster (1958), verdes proporcionales a la carga y desfases que acompañan al pelotón. La saturación (1500 veh/h por carril) se midió en el propio simulador.
+**Semáforos: supuesto.** Los tiempos reales no se publican. Se calculan para esa demanda con el ciclo de Webster (1958), verdes proporcionales a la carga y desfases que acompañan al pelotón.
 
-**Qué se ajusta del IDM.** Separación en tiempo, distancia parado y velocidad deseada. El IDM no tiene tiempo de reacción: supone que se reacciona al instante. Lo más cercano es la separación en tiempo `T`, que es la que decide cuántos coches caben por hora. La velocidad deseada apenas se puede deducir de estos sensores, porque los urbanos no publican velocidad. No se permite superar el límite.
+**La saturación se midió aparte.** En un semáforo aislado, un carril que sigue recto descarga entre 1530 y 1960 vehículos por hora de verde según el conductor, dentro de lo habitual en la práctica (1800–1900). Para los verdes se usa 1750. Un giro cuenta como 1,25, y más si cede a los que vienen de frente.
+
+**Capacidad por grupos de carriles.** La primera calibración colapsaba con cualquier conductor, y eso descartaba al IDM como causa. El error estaba en repartir el tráfico de una calle entre todos sus carriles: si 700 coches van a una salida que solo se toma desde un carril, van todos por él. Había accesos al 154 % de su capacidad que el plan daba por buenos. Ahora manda el grupo de carriles más cargado, como en el Highway Capacity Manual. La demanda y los verdes se buscan juntos, y ningún grupo pasa del 90 %: esos viajes van por otras rutas que también cuadran con los aforos.
+
+**Bifurcaciones.** El mismo análisis destapó un fallo de la red: en Alcalá, a la calle principal solo se llegaba desde uno de los dos carriles. La red lo resuelve ahora por ángulo y número de carriles, y tiene su prueba.
+
+**Entrar en la red sin chocar.** Con cola en el borde, los coches aparecían a 34 km/h con otro parado a 5 m, y ningún supervisor puede evitar ese choque. Ahora entran a una velocidad desde la que pueden parar. `tests/entry.test.ts` lo reproduce.
+
+**Qué se ajusta del IDM.** Separación en tiempo, distancia parado, viveza al acelerar y frenar, y velocidad deseada. Es un solo conductor para las dos horas: con uno por hora se estaría ajustando el ruido. El IDM no tiene tiempo de reacción: supone que se reacciona al instante. Lo más cercano es la separación en tiempo `T`, que es la que decide cuántos coches caben por hora. La velocidad deseada apenas se puede deducir de estos sensores, porque los urbanos no publican velocidad. No se permite superar el límite.
 
 **Después, la demanda.** Si con el mejor IDM la simulación se queda corta en un sensor, se pide más tráfico en sus rutas, como mucho un 40 % más de lo medido. Pedir más ya no sería demanda, sino cola.
 
 **Ruido.** Con una ventana corta, el azar de las llegadas basta para suspender: la desviación del GEH es de unos 3,5 en 5 minutos y de 1 en una hora. Por eso el resultado final suma una hora entre tres semillas distintas de las usadas para ajustar.
+
+## Agente de aprendizaje por refuerzo
+
+**PPO y no DQN.** La aceleración es continua y DQN solo elige entre acciones fijas; con escalones de aceleración conduciría a tirones. PPO además aprovecha muchos entornos en paralelo y es poco sensible a los ajustes. SAC necesitaría menos simulación, pero aquí simular es barato y la red es lo caro.
+
+**Dos entornos.** Primero, avenidas al azar en highway-env: enseñan lo básico con mucha variedad. Después, las calles del propio simulador, donde va a conducir. Entrenar solo en estas arriesgaba aprenderse cuatro sitios. highway-env no trae semáforos, stops ni prioridades, y se añadieron encima.
+
+**Misma observación en los dos lados.** Python y TypeScript codifican el mismo vector y una prueba los compara con un fichero común. Es el fallo más típico al llevar un modelo a producción y no da ningún error: solo conduce mal.
+
+**Distancias ampliadas.** En el vector, parar a 1 m o a 3 m de la línea son 0,01 y 0,03. La primera capa añade `exp(−d/10)` de cada distancia. Va dentro de la red, así que el formato no cambia.
+
+**Exploración distinta para cada acción.** Con el mismo ruido en las dos, el agente cambiaría de carril sin parar a 10 decisiones por segundo. El del carril empieza en 0,2 y el de la aceleración en 0,45.
+
+**Esperar vale lo mismo que avanzar.** Si parar en rojo valiera cero, con un descuento de 0,99 saltárselo saldría casi rentable. El resto de la recompensa se explica en `ml/agent/reward.py`.
+
+**Un rival escrito a mano.** La evaluación compara el agente con un IDM que ve exactamente lo mismo. Sin esa referencia, un porcentaje de choques no significa nada.
 
 ## Configuración
 
