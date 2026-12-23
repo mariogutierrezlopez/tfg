@@ -10,6 +10,16 @@
     "description": "Avenidas de varios carriles con semáforos coordinados, stops y cedas en el barrio de Salamanca."
   },
   {
+    "id": "goya-hora-punta",
+    "name": "Goya, hora punta",
+    "description": "De 8 a 9 h, con la demanda ajustada a los aforos del Ayuntamiento de Madrid. Son cientos de coches: puede ir lento."
+  },
+  {
+    "id": "goya-hora-valle",
+    "name": "Goya, hora valle",
+    "description": "De 22 a 23 h, con la demanda ajustada a los aforos del Ayuntamiento de Madrid."
+  },
+  {
     "id": "pozuelo",
     "name": "Centro de Pozuelo",
     "description": "Ocho glorietas encadenadas, cedas, stops y algún semáforo en calles de un carril."

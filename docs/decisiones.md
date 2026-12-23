@@ -70,6 +70,8 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Ruido.** Con una ventana corta, el azar de las llegadas basta para suspender: la desviación del GEH es de unos 3,5 en 5 minutos y de 1 en una hora. Por eso el resultado final suma una hora entre tres semillas distintas de las usadas para ajustar.
 
+**Resultado y limitación.** En valle, el 100 % de los sensores de calibración cumple GEH < 5; en punta, el 81 % (antes, el 52 %). En los reservados, el 57 % y el 29 %. No se hizo otro intento porque el límite está en los datos: con 21 medidas y cientos de rutas, la demanda estimada para la punta falla 4 de los 7 reservados antes de simular nada. En punta, el ajuste de demanda empeora los reservados (GEH medio de 9,5 a 11,5), señal clara de sobreajuste. Lo que ayudaría es una matriz origen-destino o más sensores, no más vueltas al ajuste.
+
 ## Agente de aprendizaje por refuerzo
 
 **PPO y no DQN.** La aceleración es continua y DQN solo elige entre acciones fijas; con escalones de aceleración conduciría a tirones. PPO además aprovecha muchos entornos en paralelo y es poco sensible a los ajustes. SAC necesitaría menos simulación, pero aquí simular es barato y la red es lo caro.

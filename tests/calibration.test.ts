@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { candidateRoutes, demandTotal, edgeFlows, estimateDemand, packDemand, unpackDemand, type MovementCap } from "../src/core/calibration/demand";
 import { fit, geh } from "../src/core/calibration/geh";
-import { criticalGroups, signalPlan } from "../src/core/calibration/webster";
+import { criticalGroups, saturationDegree, signalPlan } from "../src/core/calibration/webster";
 import { buildNetwork } from "../src/core/network/build";
 import { cycleLength } from "../src/core/network/signals";
 import type { OsmExtract } from "../src/core/network/osm";
@@ -100,6 +100,24 @@ describe("capacidad por grupos de carriles", () => {
       .filter(({ route }) => route.some((e, i) => e === from && route[i + 1] === to)).reduce((a, f) => a + f.flow, 0);
     expect(through([])).toBeGreaterThan(150);
     expect(through([{ edgeId: from.id, next: [to.id], limit: 100 }])).toBeLessThan(110);
+  });
+});
+
+describe.each(["goya-hora-valle", "goya-hora-punta"])("escenario calibrado %s", (id) => {
+  const scenario = parseScenario(JSON.parse(readFileSync(`public/scenarios/${id}.json`, "utf8")));
+  const result = JSON.parse(readFileSync(`public/calibration/${id}.json`, "utf8"));
+
+  it("la demanda y los sensores encajan en la red", () => {
+    const demand = scenario.traffic.demand!;
+    expect(unpackDemand(net, demand)).toHaveLength(demand.routes.length);
+    expect(scenario.detectors!.map((d) => d.id)).toEqual(result.stations.map((s: { id: string }) => s.id));
+    expect(scenario.detectors!.every((d) => net.edges.has(d.edgeId))).toBe(true);
+  });
+
+  it("ningún carril recibe más tráfico del que cabe en su verde", () => {
+    const flows = unpackDemand(net, scenario.traffic.demand!);
+    const degrees = saturationDegree(net, criticalGroups(flows), scenario.overrides.timings ?? {});
+    expect(Math.max(...degrees.map((d) => d.degree))).toBeLessThan(1);
   });
 });
 

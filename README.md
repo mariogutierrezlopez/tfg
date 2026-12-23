@@ -1,8 +1,30 @@
 # Simulador de conducción autónoma
 
-Trabajo de Fin de Grado. Simula vehículos con física realista sobre calles reales de OpenStreetMap, con varios carriles, semáforos, stops, cedas y glorietas, y sirve para probar y comparar modelos de conducción propios.
+Simulador de tráfico en el navegador para probar y comparar modelos de conducción en calles reales. Trabajo de Fin de Grado, ampliado con datos de tráfico de Madrid y un agente de aprendizaje por refuerzo.
 
-No necesita claves ni cuentas: el mapa, las calles y el buscador son servicios libres basados en OpenStreetMap.
+<p align="center">
+  <img src="docs/img/demo.gif" alt="Hora punta en el cruce de Goya con Alcalá" width="800"><br>
+  <sub>Hora punta en Goya con Alcalá, con la demanda ajustada a los aforos de Madrid. A 2,5 veces la velocidad real. Mapa © OpenStreetMap, © OpenMapTiles.</sub>
+</p>
+
+- **Calles reales** de OpenStreetMap con carriles, semáforos, stops, cedas, glorietas, peatones y ciclistas.
+- **Calibrado con aforos del Ayuntamiento de Madrid**: en hora valle, el 100 % de los 21 sensores de calibración cumple GEH < 5; en hora punta, el 81 %. En los sensores reservados baja al 57 % y al 29 %.
+- **Agente entrenado con PPO** que conduce en el navegador con ONNX: conduce con más suavidad que el IDM, pero no lo supera, y necesita el supervisor. Se publican también sus fallos.
+- **Comparación por lotes** con varias semillas, media, desviación y exportación a CSV y JSON.
+- **Reproducible**: la misma semilla da la misma simulación, sin importar los FPS.
+
+No necesita claves ni cuentas.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/app-agente.jpg" alt="Un vehículo conducido por el agente RL, con su ruta, velocidad y aceleración"><br><sub><b>Agente RL</b> en Goya: su ruta, lo que decide y sus gráficas en vivo.</sub></td>
+    <td width="50%"><img src="docs/img/app-comparar.jpg" alt="Panel de comparación de cuatro modelos de conducción"><br><sub><b>Comparación por lotes</b>: media y desviación típica con varias semillas.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/zona-glorieta.jpg" alt="Glorieta de la UPM"><br><sub><b>Glorieta de la UPM</b>, el escenario original del TFG.</sub></td>
+    <td><img src="docs/img/zona-cuzco.jpg" alt="Castellana y plaza de Cuzco"><br><sub><b>Castellana y Cuzco</b>, con laterales, túnel y carril bici.</sub></td>
+  </tr>
+</table>
 
 ## Empezar
 
@@ -18,84 +40,239 @@ npm run dev
 | `npm test` | Pruebas del núcleo |
 | `npm run lint` | Revisión de estilo |
 | `npm run build` | Versión de producción en `dist/` |
-| `npm run build:headless` | Núcleo sin interfaz para Python |
+| `npm run build:headless` | Núcleo sin interfaz, para Python |
 | `npm run scenario:fetch -- nombre sur,oeste,norte,este` | Descarga una zona a `public/networks/` |
+| `npm run compare` | Repite la comparación de modelos (unos 4 minutos) |
+| `npm run madrid:download` | Descarga los aforos de Madrid a `data/` |
+| `python scripts/graficas.py` | Dibuja las gráficas de este documento |
+| `npm run madrid:calibrate` | Repite la calibración (alrededor de una hora) |
 
-## Qué se puede hacer
+Las variables de `.env.example` son opcionales: sirven para usar servidores propios.
 
-- **Simular cualquier zona**: busca un lugar y pulsa «Simular esta zona». Se guarda 30 días en el navegador.
-- **Añadir vehículos**: marca salida y llegada en el mapa y elige modelo, tipo de vehículo y hora de salida.
-- **Cambiar señales**: haz clic al final de una calle para poner semáforo, stop o ceda, y ajustar los tiempos.
-- **Importar modelos**: árboles de decisión JSON y redes neuronales ONNX. Ver [docs/formatos.md](docs/formatos.md).
-- **Comparar modelos**: repite el mismo viaje con cada uno y puntúa seguridad, normas, suavidad y tiempo.
-- **Guardar y exportar**: escenarios JSON, telemetría a 10 Hz y resultados en CSV. También abre los CSV de la versión anterior.
+## Cómo está hecho
 
-Atajos: espacio reproduce o pausa, punto avanza una décima, Esc cancela.
-
-## Modelos incluidos
-
-| Modelo | Descripción |
-|---|---|
-| Normativo, Prudente, Decidido | IDM para la distancia y MOBIL para los carriles, con las normas de prioridad |
-| highway-env IDM | Réplica del `IDMVehicle` de [highway-env](https://github.com/Farama-Foundation/HighwayEnv), contrastada con la librería original |
-
-El **supervisor de seguridad** corrige al modelo si va a chocar o a saltarse una señal, y cuenta cuántas veces lo hace. Se puede quitar en cada vehículo.
-
-## Entrenar modelos en Python
-
-`python/` es un entorno [Gymnasium](https://gymnasium.farama.org/) que ejecuta el mismo núcleo que la web.
-
-```bash
-npm run build:headless
-pip install -e "python[train]"
-python python/examples/train_imitation.py --out mi-modelo
+```mermaid
+flowchart LR
+  OSM[OpenStreetMap] --> Red[Red de carriles,<br>prioridades y semáforos]
+  Madrid[Aforos de Madrid] --> Cal[Calibración]
+  Red --> Mundo
+  Cal --> Mundo
+  subgraph core [Núcleo en TypeScript, sin navegador]
+    Mundo[Simulación<br>física a 50 Hz] --> Obs[Observación]
+    Obs --> Modelo[Modelo de conducción<br>a 10 Hz]
+    Modelo --> Sup[Supervisor de seguridad]
+    Sup --> Mundo
+  end
+  Mundo --> UI[React y MapLibre]
+  Mundo --> Lotes[Lotes en Web Workers]
+  Mundo <--> Gym[Entorno Gymnasium]
+  HE[highway-env] --> PPO
+  Gym --> PPO[Entrenamiento PPO]
+  PPO -->|ONNX| Modelo
 ```
 
-El ejemplo genera `mi-modelo.onnx` y `mi-modelo.json`, listos para importar en la pestaña «Modelos».
+El núcleo (`src/core`) no conoce ni React ni el navegador. Por eso el mismo código se usa en la web, en los lotes, en la calibración y en Python.
+
+| Carpeta | Contenido |
+|---|---|
+| `src/core/` | Red, física, conductores, percepción, supervisor, métricas y calibración |
+| `src/map/`, `src/ui/`, `src/state/`, `src/data/` | Mapa, paneles, estado y descargas |
+| `scripts/madrid/` | Descarga de aforos y calibración |
+| `headless/`, `python/` | Núcleo por línea de órdenes y entorno Gymnasium |
+| `ml/` | Entrenamiento, evaluación y exportación del agente |
+| `tests/` | Pruebas del núcleo |
+
+Los motivos de cada decisión, con las alternativas descartadas, están en [docs/decisiones.md](docs/decisiones.md).
+
+## Modelos de conducción
+
+| Modelo | Cómo decide |
+|---|---|
+| Normativo, Prudente, Decidido | IDM: acelera según la velocidad deseada y el hueco con el de delante. MOBIL: cambia de carril si gana más de lo que molesta |
+| Calibrado | El normativo con los parámetros ajustados a Madrid |
+| highway-env IDM | Réplica del `IDMVehicle` de [highway-env](https://github.com/Farama-Foundation/HighwayEnv), contrastada con la biblioteca. No conoce las señales |
+| Agente RL | Red de dos capas entrenada con PPO |
+| Los tuyos | Árboles de decisión JSON y redes ONNX. Ver [docs/formatos.md](docs/formatos.md) |
+
+Todos reciben la misma observación de 32 variables.
+
+### Las ecuaciones
+
+**Seguir al de delante: IDM** (Treiber, 2000). La aceleración sale de comparar la velocidad $v$ con la deseada $v_0$, y el hueco $s$ con el que haría falta, $s^{\ast}$:
+
+```math
+\dot v = a\left[1-\left(\frac{v}{v_0}\right)^{4}-\left(\frac{s^{\ast}}{s}\right)^{2}\right],
+\qquad
+s^{\ast} = s_0 + \max\!\left(0,\; vT + \frac{v\,\Delta v}{2\sqrt{ab}}\right)
+```
+
+$T$ es la separación en segundos, $s_0$ la distancia en parado, $a$ y $b$ la aceleración y la frenada cómodas, y $\Delta v$ lo rápido que se acerca al de delante.
+
+| | $T$ | $s_0$ | Viveza de $a$ y $b$ | Velocidad deseada |
+|---|---|---|---|---|
+| Normativo | 1,4 s | 2 m | × 1 | 100 % del límite |
+| Calibrado con Madrid | 0,8 s | 2 m | × 1,3 | 92 % del límite |
+
+**Cambiar de carril: MOBIL** (Kesting, 2007). Se cambia si lo que se gana compensa lo que se molesta al que viene detrás en el otro carril:
+
+```math
+\underbrace{\tilde a_{c}-a_{c}}_{\text{lo que gano}} \;+\; p\,\underbrace{\tilde a_{n}}_{\text{lo que freno al otro}} \;>\; \Delta a_{\min},
+\qquad \tilde a_{n} > -b_{\text{seg}}
+```
+
+con cortesía $p = 0{,}3$, ganancia mínima $\Delta a_{\min} = 0{,}35$ m/s² y frenada impuesta máxima $b_{\text{seg}} = 2$ m/s².
+
+**No chocar: supervisor.** Va aparte del modelo y corrige cualquier orden que lo lleve a chocar o a saltarse una señal. Se basa en la velocidad máxima desde la que aún se puede parar detrás de otro que va a $v_l$ y está a una distancia $g$, con tiempo de reacción $\tau$ (Gipps y Krauss):
+
+```math
+v_{\text{seg}} = -b\tau + \sqrt{(b\tau)^2 + v_l^{2} + 2bg}
+```
+
+Se puede quitar, y cuenta cuántas veces interviene.
+
+**Mover el coche: modelo bicicleta dinámico**, a 50 Hz, con deriva $\alpha$ en cada eje y agarre $\mu$ según la calzada:
+
+```math
+\begin{aligned}
+m(\dot v_x - v_y\omega) &= F_x - F_{yf}\sin\delta - \tfrac12\rho C_dA\,v_x^2 - C_r m g \\
+m(\dot v_y + v_x\omega) &= F_{yf}\cos\delta + F_{yr} \\
+I_z\dot\omega &= l_f F_{yf}\cos\delta - l_r F_{yr}
+\end{aligned}
+\qquad
+F_{y} = -F_{\max}\tanh\!\left(\frac{C_\alpha\,\alpha}{F_{\max}}\right)
+```
+
+La tangente hiperbólica satura la fuerza: con nieve, $F_{\max}$ baja y el coche se va recto si entra rápido en una curva.
+
+## Calibración con datos de Madrid
+
+El Ayuntamiento publica cuántos coches pasan por cada sensor. La calibración busca rutas, semáforos y conductor que den esas mismas cifras en 28 sensores de Goya, en dos horas: la punta (8–9 h) y una valle (22–23 h).
+
+![Tráfico simulado frente a medido en cada sensor](docs/img/calibracion.png)
+
+El error se mide con el **GEH**, que tiene en cuenta que fallar por 50 coches es grave en una calle de 100 y nada en una de 3000. Con $s$ simulado y $o$ observado:
+
+```math
+\mathrm{GEH} = \sqrt{\frac{2\,(s-o)^2}{s+o}}
+\qquad\text{objetivo: } \mathrm{GEH}<5 \text{ en el } 85\,\% \text{ de los sensores}
+```
+
+| Sensores con GEH < 5 | Valle, sin calibrar | Valle, final | Punta, sin calibrar | Punta, final |
+|---|---|---|---|---|
+| 21 para calibrar | 100 % | **100 %** | 62 % | **81 %** |
+| 7 reservados | 57 % | **57 %** | 14 % | **29 %** |
+| 28, en 9 días reservados | 79 % | **86 %** | 57 % | **71 %** |
+
+**El objetivo se cumple en valle y no en punta.** En los sensores reservados no se cumple en ninguna.
+
+Tres pasos:
+
+1. **Demanda.** Entre todos los repartos de viajes que cuadran con los aforos, el más parecido al de partida (máxima entropía, Van Zuylen y Willumsen, 1980). El flujo de cada ruta $r$ es el inicial por un factor de cada sensor $k$ por el que pasa:
+
+   ```math
+   q_r = q_r^{0}\prod_{k \in r} X_k,
+   \qquad \sum_{r \ni k} q_r = o_k
+   ```
+
+2. **Semáforos.** Sus tiempos no se publican, así que se calculan con el ciclo de Webster (1958). $L$ es el tiempo perdido por ciclo e $Y$ la suma de las cargas de cada fase:
+
+   ```math
+   C = \frac{1{,}5\,L + 5}{1 - Y},
+   \qquad
+   Y = \sum_{\text{fases}} \max_{M}\; \frac{\sum_{m\in M} e_m q_m}{n_M\,S}
+   ```
+
+   $M$ es cada grupo de movimientos que comparte $n_M$ carriles, $e_m$ el peso de un giro y $S = 1750$ veh/h la saturación.
+
+3. **Conductor.** El IDM con menor GEH medio en las dos horas y, después, un ajuste de la demanda.
+
+**Lo que se aprendió.** La primera calibración colapsaba con cualquier conductor y se quedaba en el 52 % en punta. El fallo no era el IDM: los verdes repartían el tráfico de una calle entre todos sus carriles, aunque solo uno llevara a la salida. Había accesos al 154 % de su capacidad.
+
+**Por qué fallan los sensores reservados.** Hay 21 medidas y cientos de rutas posibles, así que muchos repartos distintos cuadran igual de bien. Antes incluso de simular, la demanda estimada en punta ya solo acierta 3 de los 7 reservados. Además, en punta el ajuste final mejora los sensores usados y sube el GEH de los reservados de 9,5 a 11,5: es sobreajuste. Haría falta una matriz origen-destino o más sensores.
+
+## Comparación de modelos
+
+![Velocidad, ayudas del supervisor y choques de cada modelo](docs/img/comparacion.png)
+
+Escenario de Goya con todo el tráfico conducido por el mismo modelo. Media ± desviación típica de 10 semillas, 5 minutos medidos en cada una. Se repite con `npm run compare`.
+
+| Modelo | Supervisor | Velocidad, km/h | Retraso, s/km | Conflictos | Choques | Infracciones | Ayudas |
+|---|---|---|---|---|---|---|---|
+| Normativo | Sí | 21,0 ± 0,3 | 82 ± 2 | 4 ± 2 | 0,0 ± 0,0 | 0,0 ± 0,0 | 17 ± 9 |
+| Prudente | Sí | 20,0 ± 0,4 | 92 ± 3 | 1 ± 1 | 0,0 ± 0,0 | 0,1 ± 0,3 | 11 ± 7 |
+| Decidido | Sí | 21,8 ± 0,4 | 76 ± 3 | 60 ± 12 | 0,0 ± 0,0 | 0,1 ± 0,3 | 3 ± 2 |
+| Calibrado | Sí | 21,0 ± 0,3 | 82 ± 2 | 67 ± 12 | 0,0 ± 0,0 | 0,0 ± 0,0 | 3 ± 2 |
+| highway-env IDM | Sí | 20,3 ± 0,9 | 88 ± 8 | 13 ± 4 | 0,0 ± 0,0 | 5,4 ± 2,4 | 536 ± 54 |
+| Agente RL | Sí | 16,8 ± 0,9 | 127 ± 11 | 53 ± 9 | 0,0 ± 0,0 | 0,2 ± 0,4 | 407 ± 58 |
+| highway-env IDM | No | 38,5 ± 0,3 | 6 ± 0 | 67 ± 12 | 25,8 ± 4,9 | 337,4 ± 21,8 | – |
+| Agente RL | No | 20,4 ± 0,7 | 90 ± 6 | 54 ± 8 | 27,2 ± 4,0 | 115,3 ± 15,6 | – |
+
+- Sin supervisor, los cuatro modelos basados en IDM y MOBIL apenas cambian; highway-env y el agente, sí. highway-env no conoce las señales, y el agente se entrenó entre tráfico normativo, no rodeado de copias suyas.
+- Conducir pegado se paga en seguridad: «Decidido» y «Calibrado» multiplican los conflictos por más de 15 frente al normativo.
+- La velocidad de highway-env sin supervisor no es una ventaja: se salta los semáforos.
+
+Los datos completos, con todas las métricas, están en [docs/resultados/comparacion-goya.json](docs/resultados/comparacion-goya.json). En la aplicación, la pestaña «Comparar» hace lo mismo con cualquier zona y exporta a CSV y JSON.
+
+## Agente RL
+
+Red de dos capas entrenada con **PPO**, que mejora la política sin alejarse demasiado de la anterior en cada paso:
+
+```math
+L(\theta) = \mathbb{E}_t\!\left[\min\!\left(r_t(\theta)\,\hat A_t,\; \mathrm{clip}\big(r_t(\theta),\,1-\varepsilon,\,1+\varepsilon\big)\,\hat A_t\right)\right],
+\qquad
+r_t(\theta) = \frac{\pi_\theta(a_t\mid o_t)}{\pi_{\theta_{\text{ant}}}(a_t\mid o_t)}
+```
+
+La recompensa de cada décima de segundo premia avanzar y castiga lo peligroso. En resumen, con $[\cdot]$ igual a 1 si ocurre:
+
+```math
+R_t = 0{,}1\,\frac{v}{v_{\text{rec}}} \;-\; 30\,[\text{choque}] \;-\; 10\,[\text{infracción}] \;-\; 10\,[\text{desvío perdido}] \;-\; 0{,}06\,\max(0,\,b-3)^2 \;-\; 0{,}02\,|\Delta a| \;-\;\dots
+```
+
+Todos los términos están en [ml/agent/reward.py](ml/agent/reward.py). Usa la misma observación de 32 variables que ve en el navegador. Aprende primero en avenidas al azar de highway-env y después en las calles del simulador. Resultado en 100 episodios con semillas fijas, solo él entre tráfico normativo:
+
+| | Agente | Agente con supervisor | IDM | IDM con supervisor |
+|---|---|---|---|---|
+| Episodios con choque | 3 % | 0 % | 0 % | 0 % |
+| Velocidad media | 26,5 km/h | 25,8 km/h | 27,1 km/h | 27,1 km/h |
+| Recompensa media (desv. típica) | 68,3 (33,4) | 74,7 (27,4) | 84,3 (25,1) | 84,2 (25,1) |
+| Semáforos en rojo | 20 | 0 | 0 | 0 |
+| Desvíos perdidos | 19 | 17 | 4 | 4 |
+| Frenadas bruscas por km | 0,61 | 0,44 | 0,96 | 0,92 |
+| Ayudas del supervisor por km | – | 1,35 | – | 0,06 |
+
+![Curvas de entrenamiento en las calles](ml/results/curvas-calles.png)
+
+**No supera al IDM.** Frena con más suavidad, pero sin supervisor choca alguna vez, pierde más desvíos y en Goya se salta un semáforo por kilómetro. Con el supervisor no hubo choques ni infracciones. El detalle por zonas y lo que habría que probar está en [ml/README.md](ml/README.md#resultados).
+
+Para reentrenarlo, ver [ml/README.md](ml/README.md). Para usar el simulador como entorno propio:
 
 ```python
 import gymnasium as gym
-import tfg_sim
+import tfg_sim  # pip install -e python, tras npm run build:headless
 
 env = gym.make("tfg-sim-v0", scenario="goya", observation="tfg", action="continuous")
 obs, info = env.reset(seed=0)
 ```
 
-Con `observation="highway"` y `action="discrete"` usa la misma observación y acciones que highway-env.
+## Publicar en Vercel
 
-## Estructura
-
-```
-src/core/     Núcleo en TypeScript puro, sin React ni navegador
-  geometry/     Líneas, proyección y ángulos
-  network/      De OpenStreetMap a carriles, prioridades, semáforos y rutas
-  vehicle/      Tipos de vehículo y dinámica
-  drivers/      Modelos de conducción y sus formatos
-  simulation/   Percepción, supervisor, métricas y bucle de simulación
-  scenario/     Lectura y validación de escenarios
-  analysis/     Telemetría y comparación
-src/data/     Descargas, caché local e importación de ficheros
-src/state/    Estado de la aplicación y reloj
-src/map/      Mapa, calzadas y dibujo de vehículos
-src/ui/       Paneles
-headless/     Núcleo por línea de órdenes, para Python
-python/       Entorno Gymnasium y ejemplo de entrenamiento
-tests/        Pruebas del núcleo
-examples/     Árboles y escenario de la primera versión
-```
-
-## Física
-
-Modelo bicicleta dinámico a 50 Hz con deriva de neumáticos, elipse de adherencia, potencia, resistencia aerodinámica y retardo de motor y frenos. Los modelos deciden a 10 Hz. Con la misma semilla, la simulación se repite exactamente.
+Es una web estática: Vercel detecta Vite y no hay que configurar nada más. El modelo ONNX va incluido, y `ml/`, `python/` y los datos brutos se quedan fuera (`.vercelignore`).
 
 ## Límites conocidos
 
-- Solo circulación por la derecha, y sin peatones ni ciclistas.
-- Los tiempos de los semáforos son estimados: OpenStreetMap no los publica.
+- Los tiempos de los semáforos y las cantidades de peatones y ciclistas son supuestos: no se publican. La interfaz lo indica.
 - Donde OpenStreetMap no indica la prioridad, se deduce de la importancia de las calles.
-- Con tráfico muy denso puede aparecer algún bloqueo, que se resuelve retirando un vehículo y queda en el registro, o un choque aislado.
-- La nota de 0 a 100 es una escala propia para comparar modelos, no una medida homologada.
+- Solo se simula la circulación por la derecha.
+- La calibración no alcanza el objetivo en hora punta ni en los sensores reservados. En punta, además, las colas crecen: al acabar esperan fuera unos 440 vehículos.
+- Con tráfico muy denso puede haber bloqueos. Se deshacen retirando un vehículo, y las métricas lo cuentan.
+- La misma semilla se repite exactamente en el mismo navegador; entre navegadores distintos puede variar el último decimal.
+- El agente RL no es seguro sin supervisor, y fuera de estas calles rinde peor.
+- La nota de 0 a 100 al comparar un vehículo es una escala propia, no una medida homologada.
 
-## Datos
+## Datos, licencias y créditos
 
-Calles y mapa © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Teselas de [OpenFreeMap](https://openfreemap.org), buscador [Photon](https://photon.komoot.io) y descargas por [Overpass](https://overpass-api.de). Son servicios públicos: para un uso intensivo conviene alojar los propios.
+- Tráfico: **Origen de los datos: Ayuntamiento de Madrid**, [intensidad de tráfico](https://datos.madrid.es/dataset/208627-0-transporte-ptomedida-historico), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Elaboración propia a partir de los laborables de noviembre de 2026.
+- Calles y mapa: © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Teselas de [OpenFreeMap](https://openfreemap.org), buscador [Photon](https://photon.komoot.io) y descargas por [Overpass](https://overpass-api.de). Son servicios públicos: para un uso intensivo conviene alojar los propios.
+- Entrenamiento: [highway-env](https://github.com/Farama-Foundation/HighwayEnv), [Gymnasium](https://gymnasium.farama.org/) y [Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3), todos con licencia MIT.
+- Código: licencia MIT, ver [LICENSE.md](LICENSE.md).
