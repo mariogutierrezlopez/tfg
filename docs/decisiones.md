@@ -124,6 +124,20 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Lo que no hacen.** Todo está en llano, a cota cero. El lidar no ve los tejados (por eso el sensor no pasa de 3,5 m), no simula el giro del cabezal ni la intensidad del rebote, y no distingue acera de calzada. Las aceras son una banda supuesta de 4 m.
 
+## Exportación de datos
+
+**La grabación repite la simulación.** Podría grabar lo que hay en pantalla, pero entonces el resultado dependería de cuándo se pulsa el botón y de los cambios hechos por el camino. En su lugar crea otro mundo con la misma semilla, avanza hasta el segundo pedido y captura desde ahí. Lo que se ve en pantalla no se toca. A cambio, empezar en el segundo 300 obliga a simular antes esos 300.
+
+**Mismos bytes.** El ZIP lleva una fecha fija y los PNG se codifican en el propio proyecto, porque cada navegador comprime a su manera. Así basta comparar dos ficheros para saber si dos grabaciones son iguales. Una prueba graba dos veces y los compara. Lidar y cajas salen además idénticos desde la web y desde `npm run sensors`.
+
+**fflate.** 5,5 kB comprimidos, licencia MIT, sirve para el ZIP y para los PNG, y escribe según llegan los fotogramas. JSZip pesa unas cinco veces más y guarda todo en memoria hasta el final.
+
+**PNG con paleta para la segmentación.** El valor del píxel ya es el número de clase, listo para entrenar, y al abrir el fichero se ve en color. Con dos ficheros habría que mantenerlos de acuerdo.
+
+**Formatos conocidos.** Cajas en COCO y nubes en PCD: los leen casi todas las herramientas. KITTI y nuScenes traen más estructura, pero obligan a rellenar campos que aquí no existen.
+
+**Comprobación cruzada.** Se proyectaron 45 825 puntos de lidar sobre las imágenes exportadas: la distancia difiere 3 cm de mediana (el ruido del lidar es de 2 cm) y la clase coincide en el 99,4 %.
+
 ## Configuración
 
 No hay claves: OpenStreetMap, Overpass, Photon y OpenFreeMap son públicos. Las URL se pueden cambiar con variables `VITE_*` (ver `.env.example`). Esas variables acaban en el navegador, así que nunca deben contener secretos.

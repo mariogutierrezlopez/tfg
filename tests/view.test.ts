@@ -103,7 +103,7 @@ it("el modo 2D no carga el código del 3D", async () => {
   };
   chunks.filter((c) => c.isEntry).forEach((c) => visit(c.fileName));
   const modules = (names: Iterable<string>) => [...names].flatMap((n) => byName.get(n)?.moduleIds ?? []);
-  const is3d = (id: string) => id.includes("/node_modules/three/") || id.includes("/src/view3d/");
+  const is3d = (id: string) => /\/node_modules\/(three|fflate)\/|\/src\/view3d\//.test(id);
   expect(modules(initial).filter(is3d)).toEqual([]);
   expect(modules(byName.keys()).some(is3d)).toBe(true);
 });

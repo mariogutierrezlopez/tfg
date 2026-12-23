@@ -5,6 +5,7 @@ import { configOf, SENSOR_WINDOWS, WINDOW_LABELS } from "../state/sensors";
 import { useApp } from "../state/store";
 import { Button, Field, Slider, Switch } from "./controls";
 import { decimal } from "./format";
+import { RecordSensors } from "./RecordSensors";
 import { LuBox } from "./icons";
 
 const SIZES = [[320, 180], [480, 270], [640, 360], [960, 540], [1280, 720]];
@@ -97,6 +98,7 @@ export function SensorPanel({ vehicle }: { vehicle: SimVehicle }) {
               <MountFields vehicle={vehicle} mount={config.lidar.mount} onChange={(mount) => lidar({ mount })} />
             </div>
           </details>
+          <RecordSensors vehicle={vehicle} />
           <details>
             <summary>Colores de la segmentación</summary>
             <ul className="legend">

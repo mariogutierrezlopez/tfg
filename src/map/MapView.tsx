@@ -10,6 +10,7 @@ import { useApp } from "../state/store";
 import { mapRef } from "./mapRef";
 import { Overlay } from "./overlay";
 import { addRoadLayers, showNetwork } from "./roads";
+import { viewRef } from "./viewRef";
 import type { View3D } from "../view3d/view";
 
 // Sin esto, la versión compilada busca el worker donde no está.
@@ -52,7 +53,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
         if (loading || !ready || !network) return;
         loading = true;
         import("../view3d/view").then(({ View3D }) => {
-          view3d = new View3D(map);
+          viewRef.current = view3d = new View3D(map);
           syncView();
         }).catch((e) => {
           setView({ mode: "2d" });
@@ -61,7 +62,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
         return;
       }
       if (!view3d) return;
-      if (on && network) void view3d.setNetwork(network);
+      if (on && network) view3d.setNetwork(network);
       overlay.visible = !on;
       void view3d.setActive(on);
     };
@@ -143,6 +144,7 @@ export function MapView({ onMove }: { onMove: (map: MapLibre) => void }) {
       cancelAnimationFrame(frame);
       unsubscribe();
       view3d?.dispose();
+      viewRef.current = null;
       overlay.destroy();
       map.remove();
       mapRef.current = null;

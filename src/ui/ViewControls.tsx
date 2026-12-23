@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
 import { driverColor, driverName, type CameraMode, type Quality, type ViewMode } from "../state/view";
-import { Assumption, IconButton, Segmented, Switch } from "./controls";
+import { Assumption, Button, IconButton, Segmented, Switch } from "./controls";
 import { LuSettings2 } from "./icons";
 
 const CAMERAS: { value: CameraMode; label: string }[] = [
@@ -14,7 +14,7 @@ const QUALITIES: { value: Quality; label: string }[] = [
 
 /** Cambio entre 2D y 3D, cámaras y calidad. */
 export function ViewControls() {
-  const { view, setView, setCamera } = useApp();
+  const { view, setView, setCamera, recording, cancelRecording } = useApp();
   const [open, setOpen] = useState(false);
   const is3d = view.mode === "3d";
 
@@ -44,6 +44,13 @@ export function ViewControls() {
         <IconButton label="Ajustes de la vista" aria-expanded={open} onClick={() => setOpen(!open)}><LuSettings2 /></IconButton>
         {view.fps && <Fps />}
       </div>
+      {recording && (
+        <div className="panel bar recording" role="status">
+          <progress value={recording.progress} aria-label="Grabación" />
+          <span>{recording.text}</span>
+          <Button tone="quiet" onClick={cancelRecording}>Cancelar</Button>
+        </div>
+      )}
       {open && (
         <div className="panel settings">
           {is3d && (

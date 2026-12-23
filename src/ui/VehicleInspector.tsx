@@ -3,7 +3,7 @@ import { VEHICLES, type VehicleTypeId } from "../core/vehicle/types";
 import { score } from "../core/simulation/metrics";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
-import { Button, Field, IconButton, Switch } from "./controls";
+import { Button, Field, IconButton, NumberField, Switch } from "./controls";
 import { decimal, kmh, metres } from "./format";
 import { LuCrosshair, LuTrash2, LuX } from "./icons";
 import { SensorPanel } from "./SensorPanel";
@@ -139,24 +139,5 @@ export function VehicleInspector({ id }: { id: string }) {
         </section>
       )}
     </>
-  );
-}
-
-function NumberField({ label, value, placeholder, onCommit }: {
-  label: string; value: number | null; placeholder?: string; onCommit: (n: number | null) => void;
-}) {
-  return (
-    <Field label={label}>
-      {(id) => (
-        <input
-          id={id} type="number" min={0} max={999} defaultValue={value ?? ""} placeholder={placeholder}
-          onBlur={(e) => {
-            const n = e.target.value === "" ? null : Math.max(0, Math.min(999, Number(e.target.value)));
-            if (n !== value) onCommit(n);
-          }}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        />
-      )}
-    </Field>
   );
 }

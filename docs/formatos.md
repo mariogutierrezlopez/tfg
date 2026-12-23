@@ -120,3 +120,36 @@ Es lo que produce «Guardar»: calles, señales cambiadas, vehículos, tráfico,
 | `search` | Parámetros del IDM probados, con su GEH medio |
 | `results` | Ajuste sin calibrar (`before`), con el IDM calibrado (`idm`) y además con la demanda ajustada (`after`) |
 | `stations` | Por sensor: intensidad medida, en los días reservados y simulada en cada caso, en veh/h |
+
+## Grabación de sensores `tfg-sim/sensors@1`
+
+El ZIP que descarga «Grabar sensores». `python/examples/ver_sensores.py` lo lee y sirve de ejemplo.
+
+| Fichero | Contenido |
+|---|---|
+| `dataset.json` | Escenario, semilla, vehículo, frecuencia, configuración de los sensores, clases con su número y su color, y origen de coordenadas |
+| `scenario.json` | El escenario completo, para repetir la grabación |
+| `annotations.json` | Cajas en formato COCO |
+| `frames/000000.json` | Instante, pose del vehículo y parámetros de la cámara y del lidar |
+| `rgb/000000.png` | Imagen de la cámara, 8 bits por canal |
+| `segmentation/000000.png` | PNG con paleta: el valor del píxel es el número de clase y al abrirlo se ve en color |
+| `depth/000000.png` | Gris de 16 bits: distancia sobre el eje óptico, en centímetros. 0 es sin medida (cielo o fuera de alcance) |
+| `lidar/000000.pcd` | Nube de puntos PCD 0.7 binaria: `x y z` en `float32` y `label` en `uint8` con el número de clase |
+
+**Ejes.** El mundo está en metros desde `origin`: x al este, y al norte, z hacia arriba, con el suelo en z = 0. Los puntos del lidar van en los ejes del sensor: x delante, y a la izquierda, z arriba. La cámara usa los ejes de OpenCV: x a la derecha, y hacia abajo, z delante. El píxel (0, 0) empieza en la esquina superior izquierda.
+
+**Fotograma.** `camera.intrinsics` es la matriz K de 3 × 3, sin distorsión. `camera.world_to_camera` y `lidar.lidar_to_world` son matrices de 4 × 4 por filas. Para llevar un punto del lidar a la imagen: `K · (world_to_camera · lidar_to_world · p)` y dividir entre z.
+
+**Cajas.** `bbox` es `[x, y, ancho, alto]` de la parte visible, en píxeles. Además de los campos de COCO:
+
+| Campo | Significado |
+|---|---|
+| `object_id` | El mismo objeto conserva su identificador entre fotogramas |
+| `object_type` | `car`, `van`, `bus`, `pedestrian`, `signal`… |
+| `visibility` | Parte de la silueta que no tapa nada, de 0 a 1 |
+| `truncated` | La imagen corta el objeto |
+| `distance` | Distancia en planta hasta su centro, m |
+
+**Reproducibilidad.** El mismo escenario, semilla y configuración dan el mismo ZIP, byte a byte, en el mismo equipo. Las imágenes RGB pueden variar en algún píxel del borde entre tarjetas gráficas distintas. Los modelos importados por el usuario no van en el ZIP.
+
+`npm run sensors -- goya --vehicle v1 --start 5 --seconds 10` graba lo mismo sin navegador y sin imágenes.

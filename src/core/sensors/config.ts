@@ -43,6 +43,8 @@ export interface SensorConfig {
 }
 
 export const RATES = [1, 2, 5, 10] as const;
+/** Fotogramas de una grabación, como mucho. */
+export const MAX_FRAMES = 600;
 
 type Partially<T> = { [K in keyof T]?: T[K] extends object ? Partially<T[K]> : T[K] };
 export type SensorPatch = Partially<Pick<SensorConfig, "camera" | "lidar">>;

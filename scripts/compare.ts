@@ -6,25 +6,17 @@
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import * as ort from "onnxruntime-web/wasm";
 import { METRICS, runJob, statistic, type BatchJob, type BatchRun, type BatchSettings } from "../src/core/analysis/batch";
-import { OnnxModel, parseManifest } from "../src/core/drivers/onnx";
-import { BUILTIN_DRIVERS, DriverRegistry, onnxDefinition } from "../src/core/drivers/registry";
+import { BUILTIN_DRIVERS, DriverRegistry } from "../src/core/drivers/registry";
 import { buildNetwork } from "../src/core/network/build";
 import { parseScenario } from "../src/core/scenario/io";
+import { AGENT, registryWithAgent } from "./agent";
 
 const JOBS = 4;
-const AGENT = "agente-rl";
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
-const bytes = (path: string) => new Uint8Array(readFileSync(path));
 
 async function work(id: string, job: BatchJob, settings: BatchSettings): Promise<BatchRun> {
-  const registry = new DriverRegistry();
-  if (job.driver === AGENT) {
-    ort.env.wasm.wasmBinary = bytes("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm").buffer as ArrayBuffer;
-    ort.env.wasm.numThreads = 1;
-    registry.add(onnxDefinition(AGENT, await OnnxModel.load(ort, bytes(`public/models/${AGENT}.onnx`), parseManifest(json(`public/models/${AGENT}.json`)))));
-  }
+  const registry = job.driver === AGENT ? await registryWithAgent() : new DriverRegistry();
   const scenario = parseScenario(json(`public/scenarios/${id}.json`));
   const network = buildNetwork(json(`public/${(scenario.network as { url: string }).url}`), scenario.overrides);
   return runJob(network, scenario, registry, job, settings);

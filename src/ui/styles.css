@@ -212,6 +212,9 @@ a { color: var(--accent); }
 .view-controls .segmented button { flex: 1 0 auto; min-width: 44px; padding-inline: 10px; }
 .view-controls .settings { display: grid; gap: 12px; width: 290px; padding: 14px 16px; }
 .fps { min-width: 56px; padding-right: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.recording { padding-left: 14px !important; font-size: 13px; font-variant-numeric: tabular-nums; }
+.recording progress { width: 150px; }
+.record { padding-block: 4px; }
 .swatch { width: 11px; height: 11px; border-radius: 3px; }
 .notice { bottom: 142px; }
 @media (max-width: 760px) {

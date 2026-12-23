@@ -1,15 +1,16 @@
 import type { CustomLayerInterface, Map as MapLibre } from "maplibre-gl";
 import { Camera, Matrix4, PerspectiveCamera, Vector3, Vector4, WebGLRenderer } from "three";
-import { wrapAngle, type LngLat, type Vec } from "../core/geometry/vector";
+import { wrapAngle, type Vec } from "../core/geometry/vector";
 import { routeBetween } from "../core/network/routing";
 import type { RoadNetwork } from "../core/network/types";
 import { buildScene, movingObjects, type StaticScene } from "../core/scene/scene";
+import { record, type RecordOptions } from "../core/sensors/record";
 import type { SensorConfig } from "../core/sensors/config";
 import { SensorSuite } from "../core/sensors/capture";
 import type { SimVehicle } from "../core/simulation/vehicle";
 import { loadSurroundings } from "../data/surroundings";
 import { engine } from "../state/engine";
-import { configOf } from "../state/sensors";
+import { configOf, sensorCanvas, type SensorWindow } from "../state/sensors";
 import { useApp, type Selection } from "../state/store";
 import type { Quality } from "../state/view";
 import { SensorRig } from "./rig";
@@ -72,7 +73,7 @@ export class View3D {
   private centredAt = 0;
   private drag: { x: number; y: number } | null = null;
   /** Trabajo que necesita el contexto gráfico: sensores y grabación. */
-  readonly tasks = new Set<() => void>();
+  private readonly tasks = new Set<() => void>();
 
   constructor(private readonly map: MapLibre) {
     const canvas = map.getCanvas();
@@ -134,8 +135,13 @@ export class View3D {
   }
 
   /** Prepara la zona. Mientras llegan los edificios ya se ve todo lo demás. */
-  async setNetwork(network: RoadNetwork) {
-    if (network === this.network) return;
+  setNetwork(network: RoadNetwork) {
+    if (network !== this.network) this.ready = this.loadNetwork(network);
+  }
+  /** Se cumple cuando la zona tiene sus edificios, o cuando se sabe que no los tendrá. */
+  private ready: Promise<void> = Promise.resolve();
+
+  private async loadNetwork(network: RoadNetwork) {
     const { scenario } = useApp.getState();
     const same = this.network && this.fixed && this.network.projection.origin.join() === network.projection.origin.join();
     this.network = network;
@@ -291,7 +297,12 @@ export class View3D {
     const now = [world, v.id, config, sensors, Math.floor(Math.round(world.time * 10) / (10 / config.rate))];
     if (now.every((x, i) => x === this.shown[i])) return;
     this.shown = now;
-    rig.show(stage!, suite!, world, v, config, sensors);
+    const open = (w: SensorWindow) => sensorCanvas.has(w);
+    const shot = rig.capture(stage!, suite!, world, v, config, {
+      rgb: open("rgb"), segmentation: open("segmentation"), depth: open("depth"),
+      boxes: open("rgb") && sensors.boxes, cloud: open("lidar") || sensors.cloud,
+    });
+    rig.present(shot, v, config, sensors.cloud);
   }
 
   private plannedRoute(net: RoadNetwork, id: string): Vec[] {
@@ -299,9 +310,35 @@ export class View3D {
     return (spec && routeBetween(net, spec.origin, spec.destination)?.route.flatMap((e) => e.lanes[0].path.points)) ?? [];
   }
 
-  /** Dibuja ya, sin esperar al siguiente fotograma. */
-  flush() {
-    this.map.redraw();
+  /** Ejecuta algo con el contexto gráfico listo, sin esperar al siguiente fotograma. */
+  private draw<T>(task: () => T): T {
+    let result: { value: T } | null = null;
+    const run = () => { result = { value: task() }; };
+    this.tasks.add(run);
+    try {
+      this.map.redraw();
+    } finally {
+      this.tasks.delete(run);
+    }
+    if (!result) throw new Error("La vista 3D no está lista. Espera un momento y prueba otra vez.");
+    return (result as { value: T }).value;
+  }
+
+  /** Graba los sensores de un vehículo; los edificios tienen que estar ya cargados. */
+  async record(o: Omit<RecordOptions, "network" | "suite" | "draw">): Promise<number> {
+    await this.ready;
+    const { stage, suite, network, rig } = this;
+    if (!stage || !suite || !network) throw new Error("La vista 3D no está lista. Espera un momento y prueba otra vez.");
+    const { sensors } = useApp.getState();
+    this.shown = [];
+    return record({
+      ...o, network, suite,
+      draw: (world, v, boxes, cloud) => this.draw(() => {
+        const { rgb, segmentation, depth } = rig.capture(stage, suite, world, v, o.config, { rgb: true, segmentation: true, depth: true });
+        rig.present({ rgb, segmentation, depth, cloud, boxes: sensors.boxes ? boxes : undefined }, v, o.config, false);
+        return { rgb: rgb!, segmentation: segmentation!, depth: depth! };
+      }),
+    });
   }
 
   /** Punto del suelo y objeto que hay bajo un píxel de la pantalla. */
@@ -320,11 +357,6 @@ export class View3D {
     if (!hit) return null;
     const post = this.fixed!.posts.find((p) => p.id === hit.id);
     return post ? { kind: "approach", edgeId: post.edgeId } : { kind: "vehicle", id: hit.id };
-  }
-
-  /** Coloca la vista libre donde estaba el coche al que se seguía. */
-  centre(p: LngLat) {
-    this.map.jumpTo({ center: p });
   }
 
   dispose() {

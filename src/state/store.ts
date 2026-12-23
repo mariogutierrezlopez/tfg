@@ -17,9 +17,11 @@ import { detectorAt } from "../core/simulation/monitor";
 import type { Bbox } from "../data/overpass";
 import { loadGallery, loadScenario, resolveNetwork, scenarioFromArea, scenarioFromFile, type GalleryItem } from "../data/scenarios";
 import { storage } from "../data/storage";
+import { download, slug } from "../data/download";
+import { viewRef } from "../map/viewRef";
 import { engine } from "./engine";
 import type { SensorConfig } from "../core/sensors/config";
-import { DEFAULT_SENSORS, type SensorsState } from "./sensors";
+import { configOf, DEFAULT_SENSORS, type SensorsState } from "./sensors";
 import { DEFAULT_VIEW, type CameraMode, type ViewState } from "./view";
 
 export type Tab = "scenario" | "models" | "metrics" | "compare" | "log";
@@ -88,6 +90,9 @@ export interface AppState {
   setPlaying(playing: boolean): void;
   setSensors(patch: Partial<SensorsState>): void;
   setSensorConfig(vehicleId: string, config: SensorConfig): void;
+  /** Graba desde un segundo de la simulación y descarga el ZIP. */
+  recordSensors(vehicleId: string, start: number, frames: number): Promise<void>;
+  cancelRecording(): void;
   setView(patch: Partial<ViewState>): void;
   /** Las cámaras de coche necesitan uno: si no hay ninguno elegido, elige el primero. */
   setCamera(camera: CameraMode): void;
@@ -112,6 +117,7 @@ export const useApp = create<AppState>((set, get) => {
   let extract: OsmExtract | null = null;
   let noticeId = 0;
   let abort: AbortController | null = null;
+  let stopRecording: AbortController | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   const save = () => {
@@ -269,6 +275,40 @@ export const useApp = create<AppState>((set, get) => {
     setFollow: (follow) => set({ follow }),
     setSensors: (patch) => set((s) => ({ sensors: { ...s.sensors, ...patch } })),
     setSensorConfig: (id, config) => set((s) => ({ sensors: { ...s.sensors, configs: { ...s.sensors.configs, [id]: config } } })),
+    async recordSensors(vehicleId, start, frames) {
+      const { scenario, sensors, recording, setPlaying, setView, notify } = get();
+      const vehicle = engine.world?.find(vehicleId);
+      if (!scenario || !vehicle || recording) return;
+      setPlaying(false);
+      setView({ mode: "3d" });
+      const controller = (stopRecording = new AbortController());
+      const text = (n: number) => (n ? `Grabando ${n} de ${frames}` : "Avanzando hasta el inicio");
+      set({ recording: { progress: 0, text: text(0) } });
+      try {
+        const parts: Uint8Array<ArrayBuffer>[] = [];
+        // Si venía del 2D, la vista puede estar aún descargándose.
+        for (let i = 0; i < 100 && !viewRef.current && !controller.signal.aborted; i++) await new Promise((r) => setTimeout(r, 100));
+        if (!viewRef.current) throw new Error("La vista 3D no se ha podido abrir.");
+        const count = await viewRef.current.record({
+          scenario, registry, vehicleId, start, frames, config: configOf(sensors, vehicle),
+          sink: (chunk) => parts.push(chunk as Uint8Array<ArrayBuffer>),
+          pause: async (progress, n) => {
+            set({ recording: { progress, text: text(n) } });
+            await new Promise((r) => setTimeout(r));
+            if (controller.signal.aborted) return Promise.reject(new Error("Grabación cancelada."));
+            if (get().scenario !== scenario || get().view.mode !== "3d") throw new Error("Grabación cancelada: ha cambiado el escenario o la vista.");
+          },
+        });
+        download(`sensores-${slug(scenario.name)}-${vehicleId}.zip`, parts, "application/zip");
+        const megabytes = parts.reduce((s, p) => s + p.length, 0) / 1e6;
+        notify(`Grabados ${count} fotogramas (${megabytes.toFixed(1).replace(".", ",")} MB).${count < frames ? " El vehículo ha salido de la zona antes de terminar." : ""}`);
+      } catch (e) {
+        notify(message(e), controller.signal.aborted ? "info" : "error");
+      } finally {
+        set({ recording: null });
+      }
+    },
+    cancelRecording: () => stopRecording?.abort(),
     setView: (patch) => set((s) => ({ view: { ...s.view, ...patch } })),
     setCamera(camera) {
       const { selection, view } = get();

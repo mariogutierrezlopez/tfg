@@ -9,7 +9,7 @@ import type { CameraConfig, SensorConfig } from "../core/sensors/config";
 import type { PointCloud } from "../core/sensors/lidar";
 import type { SimVehicle } from "../core/simulation/vehicle";
 import type { World } from "../core/simulation/world";
-import { sensorCanvas } from "../state/sensors";
+import { sensorCanvas, type SensorWindow } from "../state/sensors";
 import type { Pass } from "./material";
 import { matrixFrustum, type Stage } from "./stage";
 
@@ -31,6 +31,14 @@ export function depthOf(rgba: Uint8Array, range: number): Uint16Array {
     out[i] = cm <= range * 100 ? cm : 0;
   }
   return out;
+}
+
+export interface Capture {
+  rgb?: Uint8Array;
+  segmentation?: Uint8Array;
+  depth?: Uint16Array;
+  boxes?: Box2D[];
+  cloud?: PointCloud;
 }
 
 /** Dibuja lo que ven los sensores de un vehículo. Trabaja dentro del contexto gráfico del mapa. */
@@ -95,22 +103,33 @@ export class SensorRig {
     return out;
   }
 
-  /** Captura lo necesario para las ventanas abiertas y lo pinta en ellas. */
-  show(stage: Stage, suite: SensorSuite, world: World, vehicle: SimVehicle, config: SensorConfig, o: { boxes: boolean; cloud: boolean }) {
-    const { camera, lidar } = config;
-    const [rgb, segmentation, depth, top] = (["rgb", "segmentation", "depth", "lidar"] as const).map((k) => sensorCanvas.get(k));
-    if (rgb || segmentation || depth) this.aim(stage, world, vehicle, camera);
-    if (rgb) {
-      const g = paint(rgb, camera, this.image(stage, "rgb", camera));
-      if (o.boxes) drawBoxes(g, suite.boxes(world, vehicle, config), camera.width);
+  /** Captura lo que haga falta. Sin decir qué, todo. */
+  capture(stage: Stage, suite: SensorSuite, world: World, vehicle: SimVehicle, config: SensorConfig, wants?: Partial<Record<keyof Capture, boolean>>): Capture {
+    const want = (k: keyof Capture) => !wants || !!wants[k];
+    const { camera } = config;
+    if (want("rgb") || want("segmentation") || want("depth")) this.aim(stage, world, vehicle, camera);
+    return {
+      rgb: want("rgb") ? this.image(stage, "rgb", camera) : undefined,
+      segmentation: want("segmentation") ? this.image(stage, "segmentation", camera) : undefined,
+      depth: want("depth") ? depthOf(this.image(stage, "depth", camera), camera.range) : undefined,
+      boxes: want("boxes") ? suite.boxes(world, vehicle, config) : undefined,
+      cloud: want("cloud") ? suite.lidar(world, vehicle, config) : undefined,
+    };
+  }
+
+  /** Pinta una captura en las ventanas abiertas y, si se pide, los puntos en la calle. */
+  present({ rgb, segmentation, depth, boxes, cloud }: Capture, vehicle: SimVehicle, { camera, lidar }: SensorConfig, inStreet: boolean) {
+    const canvas = (k: SensorWindow) => sensorCanvas.get(k);
+    const [a, b, c, d] = [canvas("rgb"), canvas("segmentation"), canvas("depth"), canvas("lidar")];
+    if (a && rgb) {
+      const g = paint(a, camera, rgb);
+      if (boxes) drawBoxes(g, boxes, camera.width);
     }
-    if (segmentation) paint(segmentation, camera, this.image(stage, "segmentation", camera));
-    if (depth) paint(depth, camera, greys(depthOf(this.image(stage, "depth", camera), camera.range), camera.range));
-    this.cloud.visible = o.cloud;
-    if (!top && !o.cloud) return;
-    const points = suite.lidar(world, vehicle, config);
-    if (o.cloud) this.setCloud(points, sensorPose(vehicle.body, lidar.mount));
-    if (top) drawTop(top, points, lidar.range, vehicle.model.length, vehicle.model.width, lidar.mount);
+    if (b && segmentation) paint(b, camera, segmentation);
+    if (c && depth) paint(c, camera, greys(depth, camera.range));
+    if (d && cloud) drawTop(d, cloud, lidar.range, vehicle.model.length, vehicle.model.width, lidar.mount);
+    this.cloud.visible = inStreet && !!cloud;
+    if (inStreet && cloud) this.setCloud(cloud, sensorPose(vehicle.body, lidar.mount));
   }
 
   private setCloud({ points, labels, count }: PointCloud, { position: p, forward, left, up }: SensorPose) {
