@@ -124,25 +124,8 @@ export class SimVehicle {
     this.planLanes();
   }
 
-  /** Programación dinámica hacia atrás: cuántos cambios de carril exige cada carril de la ruta. */
   private planLanes() {
-    const n = this.route.length;
-    this.laneCost = this.route.map((e) => e.lanes.map(() => 0));
-    this.laneThrough = this.route.map((e) => e.lanes.map(() => 0));
-    for (let i = n - 2; i >= 0; i--) {
-      const next = this.route[i + 1];
-      const { length, lanes } = this.route[i];
-      // Lo que se puede dejar para más adelante pesa menos, salvo que no haya metros para hacerlo.
-      const later = 1 - 0.1 * Math.min(1, length / 40);
-      const change = length > 30 ? 1 : length > 12 ? 2 : 6;
-      const through = lanes.map((lane) =>
-        lane.outgoing
-          .filter((c) => c.to.edge === next)
-          .reduce((best, c) => Math.min(best, later * this.laneCost[i + 1][c.to.index] + (c.laneDrop ? 0.3 : 0)), Infinity),
-      );
-      this.laneThrough[i] = through;
-      this.laneCost[i] = lanes.map((_, l) => through.reduce((best, cost, k) => Math.min(best, cost + change * Math.abs(k - l)), Infinity));
-    }
+    ({ cost: this.laneCost, through: this.laneThrough } = lanePlan(this.route));
   }
 
   /** Lo que empeora la ruta seguir por el carril de al lado, en cambios de carril. */
@@ -285,6 +268,26 @@ export class SimVehicle {
   corners(margin = 0): Vec[] {
     return corners(this.body, this.body.heading, this.model, margin);
   }
+}
+
+/** Programación dinámica hacia atrás: cuántos cambios de carril exige cada carril de la ruta. */
+export function lanePlan(route: Edge[]): { cost: number[][]; through: number[][] } {
+  const cost = route.map((e) => e.lanes.map(() => 0));
+  const through = route.map((e) => e.lanes.map(() => 0));
+  for (let i = route.length - 2; i >= 0; i--) {
+    const next = route[i + 1];
+    const { length, lanes } = route[i];
+    // Lo que se puede dejar para más adelante pesa menos, salvo que no haya metros para hacerlo.
+    const later = 1 - 0.1 * Math.min(1, length / 40);
+    const change = length > 30 ? 1 : length > 12 ? 2 : 6;
+    through[i] = lanes.map((lane) =>
+      lane.outgoing
+        .filter((c) => c.to.edge === next)
+        .reduce((best, c) => Math.min(best, later * cost[i + 1][c.to.index] + (c.laneDrop ? 0.3 : 0)), Infinity),
+    );
+    cost[i] = lanes.map((_, l) => through[i].reduce((best, x, k) => Math.min(best, x + change * Math.abs(k - l)), Infinity));
+  }
+  return { cost, through };
 }
 
 /** Rectángulo que ocuparía el vehículo dentro de `t` segundos si no cambia de velocidad. */

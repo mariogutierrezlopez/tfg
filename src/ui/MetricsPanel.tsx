@@ -5,8 +5,11 @@ import { download, slug } from "../data/download";
 import { mapRef } from "../map/mapRef";
 import { engine } from "../state/engine";
 import { useApp } from "../state/store";
+import { geh } from "../core/calibration/geh";
+import { CalibrationPanel } from "./CalibrationPanel";
 import { Button, IconButton } from "./controls";
 import { decimal } from "./format";
+import { useCalibration } from "./useCalibration";
 import { LuCrosshair, LuDownload, LuX } from "./icons";
 
 const value = (v: number | null, unit = "", digits = 0) => (v === null ? "–" : `${decimal(v, digits)}${unit && ` ${unit}`}`);
@@ -14,6 +17,7 @@ const value = (v: number | null, unit = "", digits = 0) => (v === null ? "–" :
 export function MetricsPanel() {
   const { scenario, network, tool, setTool, update } = useApp();
   useApp((s) => s.tick);
+  const calibration = useCalibration(scenario);
   const { world } = engine;
   if (!world || !scenario || !network) return null;
   const m = world.monitor.metrics();
@@ -79,6 +83,8 @@ export function MetricsPanel() {
         <p className="hint">Hay conflicto cuando dos vehículos chocarían en menos de {decimal(CONFLICT_TTC)} s si nadie reaccionara.</p>
       </section>
 
+      {calibration && <CalibrationPanel key={scenario.id} data={calibration} />}
+
       <section>
         <header>
           <h2>Aforos</h2>
@@ -88,7 +94,9 @@ export function MetricsPanel() {
         </header>
         {!m.detectors.length && <p className="hint">Marca un punto de una calle para contar los vehículos por hora que pasan en ese sentido.</p>}
         <ul className="vehicles">
-          {m.detectors.map((d) => (
+          {m.detectors.map((d) => {
+            const real = calibration?.stations.find((s) => s.id === d.id)?.observed;
+            return (
             <li key={d.id} className="with-action">
               <button
                 type="button"
@@ -98,12 +106,14 @@ export function MetricsPanel() {
                   if (path) mapRef.current?.easeTo({ center: network.projection.toLngLat(path.at(spec.s)), zoom: 18 });
                 }}
               >
-                <span>{d.name}<small>{d.count} {d.count === 1 ? "vehículo" : "vehículos"} · {value(d.meanSpeedKmh, "km/h")}</small></span>
+                <span>{d.name}<small>{d.count} {d.count === 1 ? "vehículo" : "vehículos"} · {value(d.meanSpeedKmh, "km/h")}
+                  {real !== undefined && <><br />Medidos {real} veh/h · GEH {decimal(geh(d.flow, real))}</>}</small></span>
                 <em>{Math.round(d.flow)} veh/h</em>
               </button>
               <IconButton label={`Quitar el aforo de ${d.name}`} onClick={() => update({ detectors: scenario.detectors!.filter((x) => x.id !== d.id) })}><LuX /></IconButton>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </section>
     </>

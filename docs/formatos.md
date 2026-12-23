@@ -100,3 +100,23 @@ Sin ficha, el simulador deduce el formato por las dimensiones. Con `continuous`,
 ## Escenario `tfg-sim/scenario@1`
 
 Es lo que produce «Guardar»: calles, señales cambiadas, vehículos, tráfico, calzada y semilla. Los de `public/scenarios` sirven de ejemplo.
+
+`traffic` admite, además de `flow` (vehículos por hora), `driver` y `maxVehicles`:
+
+| Campo | Significado |
+|---|---|
+| `pedestrians`, `cyclists` | Cuántos por hora en toda la zona. Son un supuesto de quien hace el escenario |
+| `supervised` | `false` quita el supervisor a todo el tráfico |
+| `demand` | Rutas con su peso: `edges` es la lista de tramos y cada ruta los cita por posición en `path`, con sus veh/h en `flow`. Si falta, los viajes se sortean según la importancia de las calles |
+
+## Calibración `tfg-sim/calibration@1`
+
+`public/calibration/<zona>.json`, que escribe `npm run madrid:calibrate`. Lo muestra la pestaña «Métricas» del escenario calibrado.
+
+| Campo | Contenido |
+|---|---|
+| `source` | Texto de atribución, licencia y ficheros de origen |
+| `hour`, `days` | Hora y días usados, separados en calibración y validación |
+| `search` | Parámetros del IDM probados, con su GEH medio |
+| `results` | Ajuste sin calibrar (`before`), con el IDM calibrado (`idm`) y además con la demanda ajustada (`after`) |
+| `stations` | Por sensor: intensidad medida, en los días reservados y simulada en cada caso, en veh/h |

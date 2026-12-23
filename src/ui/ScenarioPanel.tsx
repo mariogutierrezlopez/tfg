@@ -150,9 +150,15 @@ function TrafficControls({ traffic, available, onChange }: { traffic: TrafficSpe
   return (
     <>
       <Slider
-        label="Intensidad" min={0} max={3000} step={100} value={flow} onChange={setFlow}
+        label="Intensidad" min={0} max={traffic.demand ? 12000 : 3000} step={100} value={flow} onChange={setFlow}
         format={(v) => (v ? `${v} veh/h` : "Sin tráfico")}
       />
+      {traffic.demand && (
+        <>
+          <p className="hint">Las rutas salen de los aforos del Ayuntamiento de Madrid. Su ajuste está en Métricas.</p>
+          <Assumption>Los tiempos de los semáforos no se publican: se han calculado para esta demanda con el método de Webster.</Assumption>
+        </>
+      )}
       <Field label="Conducen con">
         {(id) => (
           <select id={id} value={traffic.driver} onChange={(e) => onChange({ ...traffic, flow, pedestrians, cyclists, driver: e.target.value })}>

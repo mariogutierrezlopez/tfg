@@ -4,9 +4,9 @@
 import { readFileSync } from "node:fs";
 import { buildNetwork } from "../../src/core/network/build";
 import { readSensors, readHours, place, partial } from "./sensors";
-import { candidateRoutes, estimateDemand, edgeFlows, packDemand, demandTotal } from "../../src/core/calibration/demand";
+import { candidateRoutes, estimateDemand, packDemand, demandTotal } from "../../src/core/calibration/demand";
 import { geh, fit } from "../../src/core/calibration/geh";
-import { websterTimings } from "../../src/core/calibration/webster";
+import { signalPlan } from "../../src/core/calibration/webster";
 import { DriverRegistry } from "../../src/core/drivers/registry";
 import { World } from "../../src/core/simulation/world";
 const [seed, webster, secs, warm, ped] = process.argv.slice(2).map(Number);
@@ -16,7 +16,7 @@ const placed = readSensors(osm.bbox).filter((x) => !partial(x)).map((x) => place
 const mean = (id: string) => { const d = Object.values(h[id]); return d.reduce((a, b) => a + b) / d.length; };
 const w = (e: any) => e.lanes.length * e.rank ** 2;
 const f = estimateDemand(candidateRoutes(net), placed.map((p) => ({ edgeId: p.edgeId, flow: mean(p.id) })), (r) => w(r[0]) * w(r.at(-1)), { capacity: (e) => e.lanes.length * (e.control.kind === "none" ? 900 : 500) });
-const demand = packDemand(f, 2); const timings = webster ? websterTimings(net, edgeFlows(f)) : {};
+const demand = packDemand(f, 2); const timings = webster ? signalPlan(net, f) : {};
 net = buildNetwork(osm, { timings });
 const world = new World(net, { format: "tfg-sim/scenario@1", id: "x", name: "", description: "", network: { extract: osm }, overrides: { timings }, vehicles: [], weather: "dry", seed,
   traffic: { flow: demandTotal(demand), demand, driver: "normative", maxVehicles: 600, pedestrians: ped, cyclists: ped ? 120 : 0 }, detectors: placed.map((p) => ({ id: p.id, name: p.name, edgeId: p.edgeId, s: p.s })) } as any, new DriverRegistry());

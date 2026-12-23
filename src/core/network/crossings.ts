@@ -19,7 +19,7 @@ const NODE_REACH = 18;
 /** Cruces de calzada más próximos que esto se pasan de una vez, m. */
 const GATE_GAP = 14;
 
-const isSignalled = (tags: Record<string, string> = {}) =>
+export const isSignalled = (tags: Record<string, string> = {}) =>
   tags.highway === "traffic_signals" || tags["crossing:signals"] === "yes" || (tags.crossing ?? "").includes("traffic_signals");
 
 /** Nudos de OSM en los que hay un paso de peatones, según sus etiquetas. */
@@ -29,6 +29,8 @@ export const isCrossingNode = (tags?: Record<string, string>) =>
 /** Añade a la red los pasos de peatones y las vías ciclistas segregadas, y dónde cortan cada carril. */
 export function addVulnerablePaths(
   net: RoadNetwork, osm: OsmExtract, nodes: Nodes, roads: Way[], halfWidth: (w: Way) => number,
+  /** Lo que se ha apartado cada calle hacia su derecha para no pisar la calzada contraria. */
+  shifts: Map<number, number>,
   /** Nudos de OSM agrupados en cada cruce. */
   members: Map<string, string[]>,
 ) {
@@ -50,8 +52,12 @@ export function addVulnerablePaths(
       const length = dist(a, b);
       if (length < 0.5) return;
       const half = halfWidth(way) + KERB;
-      const n = { x: (-(b.y - a.y) / length) * half, y: ((b.x - a.x) / length) * half };
-      const line = new Polyline([{ x: node.p.x - n.x, y: node.p.y - n.y }, { x: node.p.x + n.x, y: node.p.y + n.y }]);
+      const shift = shifts.get(way.id) ?? 0;
+      const [toRight, toLeft] = isOneway(way.tags) === -1 ? [half, half + shift] : [half + shift, half];
+      const n = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
+      const line = new Polyline([
+        { x: node.p.x - n.x * toRight, y: node.p.y - n.y * toRight }, { x: node.p.x + n.x * toLeft, y: node.p.y + n.y * toLeft },
+      ]);
       const near = [{ p: node.p, ways: roadsAt.get(id)!, signalled: isSignalled(node.tags) }];
       for (const [k, l] of [line, line.reverse()].entries()) {
         paths.push(makePath(`p${id}${k ? "b" : "a"}`, "pedestrian", l, net, near, junctionWays));

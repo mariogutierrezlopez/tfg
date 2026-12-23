@@ -86,6 +86,8 @@ function state(events: World["events"] = []) {
       leader_gap: o.leader?.gap ?? null, hold_distance: o.hold?.distance ?? null, hold_reason: o.hold?.reason ?? null,
       lateral_offset: o.lateralOffset, lane_index: o.laneIndex, lane_count: o.laneCount,
       arrived: v.arrived, crashed: v.crashedAt >= 0, intervened: v.intervention,
+      /** No pudo colocarse en el carril de su giro y ha seguido por otro sitio. */
+      rerouted: events.some((e) => e.vehicleId === EGO && e.kind === "reroute"),
       infractions: events.filter((e) => e.vehicleId === EGO && isInfraction(e.kind)).map((e) => e.kind),
     },
     /** Llegada, choque o retirada: no hay más pasos posibles. */

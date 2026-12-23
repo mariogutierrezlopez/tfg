@@ -37,3 +37,6 @@ __pycache__
 
 # Datos brutos de Madrid: se descargan con npm run madrid:download
 /data/
+
+# Entrenamientos intermedios
+/ml/runs/

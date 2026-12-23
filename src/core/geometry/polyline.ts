@@ -29,6 +29,24 @@ export class Polyline {
     this.length = this.cumulative[clean.length - 1];
   }
 
+  private box: { x0: number; x1: number; y0: number; y1: number } | null = null;
+
+  /** Descarte rápido: falso solo si el punto está a más de `margin` de la línea. */
+  mayBeWithin(p: Vec, margin: number): boolean {
+    if (!this.box) {
+      const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+      for (const { x, y } of this.points) {
+        if (x < b.x0) b.x0 = x;
+        if (x > b.x1) b.x1 = x;
+        if (y < b.y0) b.y0 = y;
+        if (y > b.y1) b.y1 = y;
+      }
+      this.box = b;
+    }
+    const { x0, x1, y0, y1 } = this.box;
+    return p.x >= x0 - margin && p.x <= x1 + margin && p.y >= y0 - margin && p.y <= y1 + margin;
+  }
+
   private segmentAt(s: number): number {
     let lo = 0;
     let hi = this.points.length - 2;

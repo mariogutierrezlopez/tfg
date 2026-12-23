@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import type { Demand } from "../calibration/demand";
 import type { LngLat } from "../geometry/vector";
 import type { OsmExtract } from "../network/osm";
 import { normalizeSeed } from "../random";
@@ -6,6 +7,10 @@ import { VEHICLES, WEATHER, type VehicleTypeId } from "../vehicle/types";
 import type { Scenario, VehicleSpec } from "./types";
 
 export const VEHICLE_COLORS = ["#1457a8", "#c2410c", "#0f766e", "#7c3aed", "#be185d", "#a16207"];
+
+/** La hora punta de una zona céntrica ronda los 9.000 veh/h y 550 vehículos a la vez. */
+const MAX_FLOW = 12000;
+const MAX_VEHICLES = 700;
 
 export function emptyScenario(extract: OsmExtract, name: string): Scenario {
   return {
@@ -18,6 +23,18 @@ export function emptyScenario(extract: OsmExtract, name: string): Scenario {
 const isLngLat = (v: unknown): v is LngLat =>
   Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && Number.isFinite(n)) &&
   Math.abs(v[0]) <= 180 && Math.abs(v[1]) <= 90;
+
+/** Índices fuera de rango o intensidades negativas darían rutas imposibles sin avisar. */
+function parseDemand(d: Partial<Demand> | undefined): Demand | undefined {
+  if (d === undefined || d === null) return undefined;
+  const { edges, routes } = d;
+  const valid = Array.isArray(edges) && edges.length <= 5000 && edges.every((e) => typeof e === "string") &&
+    Array.isArray(routes) && routes.length > 0 && routes.length <= 20000 && routes.every((r) =>
+    Number.isFinite(r?.flow) && r.flow >= 0 && Array.isArray(r.path) && r.path.length > 0 &&
+    r.path.every((i) => Number.isInteger(i) && i >= 0 && i < edges.length));
+  if (!valid) throw new Error("La demanda «traffic.demand» no es válida: revisa «edges» y «routes».");
+  return { edges, routes: routes.map(({ path, flow }) => ({ path, flow })) };
+}
 
 /** Valida un escenario JSON; los errores dicen qué campo está mal. */
 export function parseScenario(json: unknown): Scenario {
@@ -47,11 +64,12 @@ export function parseScenario(json: unknown): Scenario {
     format: s.format, id: String(s.id ?? "importado"), name: String(s.name ?? "Escenario importado"),
     description: String(s.description ?? ""), network: s.network!, overrides: s.overrides ?? {}, vehicles,
     traffic: {
-      flow: Math.min(6000, Math.max(0, Number(s.traffic?.flow) || 0)),
+      flow: Math.min(MAX_FLOW, Math.max(0, Number(s.traffic?.flow) || 0)),
       driver: String(s.traffic?.driver ?? "normative"),
-      maxVehicles: Math.min(200, Math.max(1, Number(s.traffic?.maxVehicles) || 80)),
+      maxVehicles: Math.min(MAX_VEHICLES, Math.max(1, Number(s.traffic?.maxVehicles) || 80)),
       pedestrians: Math.min(6000, Math.max(0, Number(s.traffic?.pedestrians) || 0)),
       cyclists: Math.min(1000, Math.max(0, Number(s.traffic?.cyclists) || 0)),
+      demand: parseDemand(s.traffic?.demand),
       supervised: s.traffic?.supervised === false ? false : undefined,
     },
     weather: s.weather && s.weather in WEATHER ? s.weather : "dry",

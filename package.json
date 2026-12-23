@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "build:headless": "esbuild headless/server.ts --bundle --platform=node --format=esm --outfile=python/tfg_sim/core.mjs",
     "scenario:fetch": "tsx scripts/fetch-network.ts",
-    "madrid:download": "tsx scripts/madrid/download.ts"
+    "madrid:download": "tsx scripts/madrid/download.ts",
+    "madrid:calibrate": "tsx scripts/madrid/calibrate.ts"
   },
   "dependencies": {
     "maplibre-gl": "^6.23.1",

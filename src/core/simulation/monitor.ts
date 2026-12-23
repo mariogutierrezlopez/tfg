@@ -232,9 +232,11 @@ export class TrafficMonitor {
       if (closing > 0.5 && leader.gap / closing < CONFLICT_TTC) this.conflict(v, byId.get(leader.id)!);
     }
     for (const u of vehicles) {
+      const reach = (v.speed + u.speed) * CONFLICT_TTC + 8;
+      if (Math.abs(v.body.x - u.body.x) > reach || Math.abs(v.body.y - u.body.y) > reach) continue;
       // Cada pareja una sola vez; a los que se siguen ya los cubre el líder.
       if ((this.tracks.has(u.id) && u.id <= v.id) || u.crashedAt >= 0 || u.id === leader?.id || u.observation?.leader?.id === v.id) continue;
-      if (v.speed + u.speed < 3 || dist(v.body, u.body) > (v.speed + u.speed) * CONFLICT_TTC + 8) continue;
+      if (v.speed + u.speed < 3 || dist(v.body, u.body) > reach) continue;
       if (!v.mayMeet(u)) continue;
       for (let t = 0.5; t <= CONFLICT_TTC; t += 0.5) {
         if (!overlaps(predictCorners(v, t), predictCorners(u, t))) continue;

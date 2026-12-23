@@ -157,6 +157,15 @@ dd { text-align: right; font-variant-numeric: tabular-nums; }
 .chart .bar { fill: var(--accent); }
 .chart .whisker { stroke: var(--ink); stroke-width: 1.5; }
 .chart .label, .chart .value { font-size: 11px; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.chart .band { fill: var(--accent-soft); }
+.chart .dot.held { fill: #fff; stroke: var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.dot-key { width: 9px; height: 9px; border: 2px solid var(--accent); border-radius: 50%; background: var(--accent); }
+.dot-key.held { background: #fff; }
+.band-key { width: 14px; height: 9px; border-radius: 2px; background: #cfdff3; }
+.figures.three { grid-template-columns: repeat(3, auto); }
+a { color: var(--accent); }
 .table-scroll { overflow-x: auto; }
 .table-scroll td { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chart .dot { fill: var(--accent); stroke: #fff; stroke-width: 2; }

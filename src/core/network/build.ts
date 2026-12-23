@@ -2,7 +2,7 @@ import { connectPoses, cornerOf, Polyline, turnaround } from "../geometry/polyli
 import { Projection } from "../geometry/projection";
 import { clamp, dist, wrapAngle, type LngLat, type Vec } from "../geometry/vector";
 import { bboxCenter, type OsmExtract } from "./osm";
-import { addVulnerablePaths, isCrossingNode } from "./crossings";
+import { addVulnerablePaths, isSignalled, isCrossingNode } from "./crossings";
 import { buildSignals } from "./signals";
 import { allowsBicycles, isOneway, isRoundabout, laneCounts, parseTurnLanes, roadRank, speedLimit } from "./tags";
 import type {
@@ -115,12 +115,14 @@ export function buildNetwork(osm: OsmExtract, overrides: NetworkOverrides = {}):
   }
 
   layLanes(drafts, junctions);
+  const shifts = separateCarriageways(drafts);
   const edges = new Map(drafts.map((d) => [d.edge.id, d.edge]));
   const roundabouts = findRoundabouts(drafts, junctions);
 
-  // Dos pasadas: con las trayectorias trazadas se ve qué líneas de detención estorban.
+  // Con las trayectorias trazadas se ve qué líneas de detención estorban. Al moverlas
+  // cambian los giros, así que se repite hasta que ninguna moleste.
   for (const j of junctions.values()) connectLanes(j, allowed);
-  if (relieveOverlaps(junctions)) {
+  for (let pass = 0; pass < 4 && relieveOverlaps(junctions); pass++) {
     for (const j of junctions.values()) {
       for (const e of j.incoming) for (const l of e.lanes) l.outgoing = [];
       for (const e of j.outgoing) for (const l of e.lanes) l.incoming = [];
@@ -130,6 +132,7 @@ export function buildNetwork(osm: OsmExtract, overrides: NetworkOverrides = {}):
   }
   for (const j of junctions.values()) {
     findConflicts(j);
+    dropCrossing(j);
     inferPriorities(j);
   }
   for (const [id, kind] of Object.entries(overrides.controls ?? {})) {
@@ -149,7 +152,7 @@ export function buildNetwork(osm: OsmExtract, overrides: NetworkOverrides = {}):
   addVulnerablePaths(network, osm, nodes, ways, (way) => {
     const { forward, backward } = laneCounts(way.tags, isOneway(way.tags) !== 0);
     return ((forward + backward) * LANE_WIDTH) / 2;
-  }, members);
+  }, shifts, members);
   return network;
 }
 
@@ -181,13 +184,15 @@ function placeControls(ways: Way[], nodes: NodeMap, splits: Set<number>): Map<st
     });
   }
   const isCrossing = (id: number) => (degree.get(id) ?? 0) > 2;
-  const pending: { way: Way; at: number; step: 1 | -1; kind: ControlKind }[] = [];
+  const pending: { way: Way; at: number; step: 1 | -1; kind: ControlKind; walk?: boolean }[] = [];
 
   for (const way of ways) {
     const oneway = isOneway(way.tags);
     way.nodes.forEach((id, i) => {
       const tags = nodes.get(id)!.tags;
-      const kind = OSM_CONTROL[tags?.highway ?? ""];
+      // Un paso de peatones con semáforo también detiene a los coches, aunque OSM no lo repita.
+      const walk = tags?.highway === "crossing" && isSignalled(tags);
+      const kind = walk ? "signal" : OSM_CONTROL[tags?.highway ?? ""];
       if (!kind) return;
       const reach = (step: 1 | -1): { d: number; junction: boolean } => {
         let d = 0;
@@ -199,6 +204,7 @@ function placeControls(ways: Way[], nodes: NodeMap, splits: Set<number>): Map<st
       };
       const allowed = ([1, -1] as const).filter((s) => oneway === 0 || s === oneway);
       if (isCrossing(id)) {
+        if (walk) return;
         // Sobre el cruce: afecta a todos los tramos que llegan a él.
         for (const step of allowed) {
           const prev = i - step;
@@ -219,17 +225,21 @@ function placeControls(ways: Way[], nodes: NodeMap, splits: Set<number>): Map<st
       for (const step of steps) {
         if (oneway !== 0 && step !== oneway) continue;
         const ahead = reach(step);
+        // Solo cuenta el que está a la entrada de un cruce: a la salida lo regula ese mismo cruce.
+        if (walk && !(ahead.junction && ahead.d <= CONTROL_REACH)) continue;
         if (ahead.d > CONTROL_REACH) {
           splits.add(id);
           pending.push({ way, at: i, step, kind });
         } else {
           let k = i;
           while (k + step >= 0 && k + step < way.nodes.length && (k === i || !isCrossing(way.nodes[k]))) k += step;
-          pending.push({ way, at: k, step, kind });
+          pending.push({ way, at: k, step, kind, walk });
         }
       }
     });
   }
+  // Una señal propia del acceso manda sobre lo que se deduce del paso de peatones.
+  pending.sort((a, b) => Number(!!b.walk) - Number(!!a.walk));
 
   const result = new Map<string, ApproachControl>();
   for (const { way, at, step, kind } of pending) {
@@ -292,6 +302,43 @@ function layLanes(drafts: Draft[], junctions: Map<string, Junction>) {
     edge.headingIn = edge.lanes[0].path.at(0).heading;
     edge.headingOut = edge.lanes[0].path.at(edge.length).heading;
   }
+}
+
+const OPPOSITE_GAP = 3.1;
+const MAX_SHIFT = 3.6;
+
+/**
+ * OSM dibuja a veces los dos sentidos de una avenida más juntos que el ancho de
+ * sus carriles. Cada calzada se aparta a su derecha lo justo para no pisarse.
+ */
+function separateCarriageways(drafts: Draft[]): Map<number, number> {
+  const oneway = drafts.map((d) => d.edge).filter((e) => e.name && !e.roundaboutId
+    && !drafts.some((d) => d.edge.wayId === e.wayId && d.edge.from === e.to && d.edge.to === e.from));
+  const shift = new Map<number, number>();
+  for (const e of oneway) {
+    const mine = e.lanes[e.lanes.length - 1].path;
+    for (const other of oneway) {
+      if (other === e || other.name !== e.name || other.wayId === e.wayId) continue;
+      const theirs = other.lanes[other.lanes.length - 1].path;
+      for (let s = 0; s <= mine.length; s += 2) {
+        const p = mine.at(s);
+        const q = theirs.project(p);
+        if (q.distance > 8 || q.s < 0.5 || q.s > theirs.length - 0.5 || Math.cos(theirs.at(q.s).heading - p.heading) > -0.9) continue;
+        // Cada uno debe ver al otro a su izquierda.
+        const missing = (OPPOSITE_GAP - q.d) / 2;
+        if (missing > 0.1) shift.set(e.wayId, Math.min(MAX_SHIFT, Math.max(shift.get(e.wayId) ?? 0, missing)));
+      }
+    }
+  }
+  for (const e of oneway) {
+    const d = shift.get(e.wayId);
+    if (!d) continue;
+    for (const lane of e.lanes) lane.path = lane.path.offset(-d);
+    e.length = e.lanes[0].path.length;
+    e.headingIn = e.lanes[0].path.at(0).heading;
+    e.headingOut = e.lanes[0].path.at(e.length).heading;
+  }
+  return shift;
 }
 
 function findRoundabouts(drafts: Draft[], junctions: Map<string, Junction>): Map<string, Roundabout> {
@@ -466,16 +513,18 @@ function relieveOverlaps(junctions: Map<string, Junction>): boolean {
       cuts.set(to, { ...start, start: Math.max(start.start, Math.min(needed - corner.behind, to.length * 0.4)) });
     }
   }
+  let moved = false;
   for (const [e, cut] of cuts) {
-    if (cut.start + cut.end <= 0) continue;
+    if (cut.start + cut.end < 0.5) continue;
     const factor = Math.min(1, (e.length - 4) / (cut.start + cut.end));
     if (factor <= 0) continue;
+    moved = true;
     for (const lane of e.lanes) lane.path = lane.path.slice(cut.start * factor, lane.path.length - cut.end * factor);
     e.length = e.lanes[0].path.length;
     e.headingIn = e.lanes[0].path.at(0).heading;
     e.headingOut = e.lanes[0].path.at(e.length).heading;
   }
-  return cuts.size > 0;
+  return moved;
 }
 
 function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
@@ -510,7 +559,7 @@ function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
         through.forEach((lane, k) => pairs.push([lane, Math.min(k, m - 1), k > m - 1]));
         const last = through[through.length - 1];
         for (let k = through.length; k < m; k++) if (last !== undefined) pairs.push([last, k, false]);
-      } else if (exit.angle < 0) {
+      } else if (onRight(exit, straight)) {
         const lanes = from.turnLanes ? lanesFor(from, "right", true) : [0];
         lanes.forEach((lane, k) => k < m && pairs.push([lane, k, false]));
         if (exit.to.roundaboutId && lanes.length === 1 && m > 1) pairs.push([lanes[0], 1, false]);
@@ -529,6 +578,29 @@ function connectLanes(j: Junction, allowed: (from: Edge, to: Edge) => boolean) {
       const target = straight.to.lanes[Math.min(i, straight.to.lanes.length - 1)];
       addConnector(j, lane, target, straight.turn, true);
     });
+  }
+}
+
+/** De dos calles que salen casi paralelas, la de la derecha se toma desde el carril derecho. */
+function onRight(exit: { to: Edge; angle: number }, straight: { to: Edge; angle: number }): boolean {
+  if (Math.abs(exit.angle - straight.angle) > 0.35) return exit.angle < 0;
+  const [a, b] = [straight.to.lanes[0].path.at(0), exit.to.lanes[0].path.at(0)];
+  return Math.cos(a.heading) * (b.y - a.y) - Math.sin(a.heading) * (b.x - a.x) < 0;
+}
+
+/**
+ * Un carril no puede girar por delante de su vecino que sigue recto. Se quita la
+ * conexión que sobra si el carril tiene otra salida y a la calle se llega desde otro.
+ */
+function dropCrossing(j: Junction) {
+  for (const c of [...j.connectors].sort((a, b) => Number(a.turn === "straight") - Number(b.turn === "straight"))) {
+    if (!c.conflicts.some((x) => !x.merge && x.other.from.edge === c.from.edge)) continue;
+    const others = j.connectors.filter((x) => x !== c && x.from.edge === c.from.edge);
+    if (c.from.outgoing.length < 2 || !others.some((x) => x.to.edge === c.to.edge)) continue;
+    c.from.outgoing = c.from.outgoing.filter((x) => x !== c);
+    c.to.incoming = c.to.incoming.filter((x) => x !== c);
+    j.connectors = j.connectors.filter((x) => x !== c);
+    for (const x of j.connectors) x.conflicts = x.conflicts.filter((k) => k.other !== c);
   }
 }
 

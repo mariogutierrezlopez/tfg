@@ -4,6 +4,10 @@ import type { Edge, Junction, SignalControllerSpec, SignalTiming } from "./types
 export type SignalState = "green" | "yellow" | "red";
 
 const CLUSTER_DISTANCE = 38;
+/** En un tramo más corto que esto no cabe una cola: los semáforos de sus extremos son el mismo cruce. */
+const MIN_STORAGE = 20;
+/** Por encima de este ángulo dos accesos son la misma calle en sentidos opuestos, rad. */
+const SKEWED = 2.8;
 
 /**
  * Agrupa los accesos con semáforo en controladores. Un cruce entre avenidas con
@@ -17,6 +21,10 @@ export function buildSignals(
   const nodeIds = new Set<string>();
   for (const e of edges.values()) if (e.control.kind === "signal") nodeIds.add(e.to);
 
+  const linked = (a: string, b: string) => {
+    const [j, k] = [junctions.get(a)!, junctions.get(b)!];
+    return [...j.outgoing.filter((e) => e.to === b), ...k.outgoing.filter((e) => e.to === a)].some((e) => e.length < MIN_STORAGE);
+  };
   const clusters: string[][] = [];
   const pending = new Set(nodeIds);
   while (pending.size) {
@@ -26,7 +34,7 @@ export function buildSignals(
     for (let i = 0; i < cluster.length; i++) {
       const p = junctions.get(cluster[i])!.position;
       for (const other of [...pending]) {
-        if (dist(p, junctions.get(other)!.position) < CLUSTER_DISTANCE) {
+        if (dist(p, junctions.get(other)!.position) < CLUSTER_DISTANCE || linked(cluster[i], other)) {
           pending.delete(other);
           cluster.push(other);
         }
@@ -54,7 +62,9 @@ export function buildSignals(
 
     const incompatible = (a: Edge, b: Edge) => {
       const angle = Math.abs(wrapAngle(a.headingOut - b.headingOut));
-      if (angle > (3 * Math.PI) / 4) return false; // De frente: el giro a la izquierda cede.
+      // De frente: el giro a la izquierda cede. Si las calles se cruzan en aspa y chocan
+      // hasta los que siguen recto, no pueden abrir a la vez.
+      if (angle > (3 * Math.PI) / 4) return angle < SKEWED && straightsCross(a, b);
       if (angle > Math.PI / 4) return true;
       return a.lanes.some((l) => l.outgoing.some((c) => c.conflicts.some((x) => x.other.from.edge === b)));
     };
@@ -89,6 +99,9 @@ export function buildSignals(
   }
   return controllers;
 }
+
+const straightsCross = (a: Edge, b: Edge) => a.lanes.some((l) => l.outgoing.some((c) => c.turn === "straight" &&
+  c.conflicts.some((x) => x.other.turn === "straight" && x.other.from.edge === b && x.other.to !== c.to)));
 
 const centroid = (ps: Vec[]): Vec => ({
   x: ps.reduce((a, p) => a + p.x, 0) / ps.length,

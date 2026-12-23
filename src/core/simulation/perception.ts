@@ -24,6 +24,13 @@ const LATERAL_COMFORT = 2.1;
 
 export const horizonFor = (v: SimVehicle) => clamp(v.speed * 7, 55, 170);
 
+/** Los que pueden estar dentro del alcance; cada búsqueda comprueba después la distancia exacta. */
+function within(v: SimVehicle, vehicles: SimVehicle[]): SimVehicle[] {
+  const { x, y } = v.body;
+  const reach = SENSOR_RANGE + 1;
+  return vehicles.filter((u) => Math.abs(u.body.x - x) < reach && Math.abs(u.body.y - y) < reach);
+}
+
 /** Índice de quién va a usar cada conector en los próximos segundos. */
 export function mapApproaches(vehicles: SimVehicle[]): ApproachMap {
   const map: ApproachMap = new Map();
@@ -44,13 +51,19 @@ export function mapApproaches(vehicles: SimVehicle[]): ApproachMap {
   return map;
 }
 
+/** Metros que hacen falta delante para pasar al carril de al lado casi parado. */
+const MERGE_ROOM = 12;
+/** Frenada que se acepta para dejar entrar a otro, m/s². */
+const COURTESY_BRAKING = 1.5;
+
 /** Vehículo más próximo que ocupa la trayectoria, venga de donde venga. */
 export function findLeader(v: SimVehicle, vehicles: SimVehicle[]): Neighbour | null {
   let best: Neighbour | null = null;
   const { line, s } = v.ahead;
   const offset = v.referenceOffset();
   for (const u of vehicles) {
-    if (u === v || dist(u.body, v.body) > SENSOR_RANGE) continue;
+    // Un vehículo largo atravesado asoma unos 7 m, más un carril de desvío.
+    if (u === v || !line.mayBeWithin(u.body, 14) || dist(u.body, v.body) > SENSOR_RANGE) continue;
     const dx = u.body.x - v.body.x;
     const dy = u.body.y - v.body.y;
     if (dx * Math.cos(v.body.heading) + dy * Math.sin(v.body.heading) < -v.model.length) continue;
@@ -88,6 +101,28 @@ export function findLeader(v: SimVehicle, vehicles: SimVehicle[]): Neighbour | n
   return best;
 }
 
+/**
+ * Cremallera: deja un hueco a quien va delante por el carril de al lado y necesita
+ * pasar a este, si basta con levantar el pie. Solo se cede a quien va por delante,
+ * así que dos vehículos nunca se esperan entre sí.
+ */
+function letIn(v: SimVehicle, vehicles: SimVehicle[], leader: Neighbour | null): Neighbour | null {
+  const { lane } = v;
+  if (!lane || lane.edge.lanes.length < 2 || lane.path.length - v.s < MERGE_ROOM) return leader;
+  let best = leader;
+  for (const u of vehicles) {
+    if (u === v || !u.lane || u.lane.edge !== lane.edge || Math.abs(u.lane.index - lane.index) !== 1 || u.speed > 8) continue;
+    const centerDistance = u.s - v.s;
+    const gap = centerDistance - (u.model.length + v.model.length) / 2;
+    if (gap < 0.5 || (best && gap >= best.gap)) continue;
+    const { shift, distance } = u.routeShift();
+    if (Math.sign(shift) !== Math.sign(lane.index - u.lane.index) || distance > 50 || distance < 6) continue;
+    if ((v.speed ** 2 - u.speed ** 2) / (2 * Math.max(gap - 1, 0.1)) > COURTESY_BRAKING) continue;
+    best = { id: u.id, gap, speed: u.speed, centerDistance, length: u.model.length };
+  }
+  return best;
+}
+
 function sideLane(v: SimVehicle, dir: 1 | -1, vehicles: SimVehicle[]): SideLane {
   const empty: SideLane = { exists: false, offRoute: true, front: null, rear: null };
   const lane = v.lane?.edge.lanes[(v.lane?.index ?? 0) + dir];
@@ -97,7 +132,16 @@ function sideLane(v: SimVehicle, dir: 1 | -1, vehicles: SimVehicle[]): SideLane 
   let front: Neighbour | null = null;
   let rear: Neighbour | null = null;
   for (const u of vehicles) {
-    if (u === v || dist(u.body, v.body) > SENSOR_RANGE) continue;
+    if (u === v || (u.lane !== lane && !line.mayBeWithin(u.body, lane.width)) || dist(u.body, v.body) > SENSOR_RANGE) continue;
+    if (u.connector?.to === lane) {
+      // Está saliendo del cruce hacia ese carril, venga de la calle que venga.
+      const behind = u.connector.path.length - u.s + v.s;
+      const gap = behind - (u.model.length + v.model.length) / 2;
+      if (behind > 0 && (!rear || gap < rear.gap)) {
+        rear = { id: u.id, gap, speed: u.speed, centerDistance: behind, length: u.model.length };
+      }
+      continue;
+    }
     const p = line.project(u.body);
     if (p.s < 0.05 || p.s > line.length - 0.05 || (u.lane !== lane && Math.abs(p.d) > lane.width / 2 + 0.2)) continue;
     const center = p.s - s;
@@ -114,7 +158,7 @@ function sideLane(v: SimVehicle, dir: 1 | -1, vehicles: SimVehicle[]): SideLane 
 function extendLane(lane: Lane, v: SimVehicle): Polyline {
   const points = [...lane.path.points];
   if (v.s < 45) {
-    const previous = lane.incoming.find((c) => !c.laneDrop) ?? lane.incoming[0];
+    const previous = lane.incoming.find((c) => c.turn === "straight" && !c.laneDrop) ?? lane.incoming.find((c) => !c.laneDrop) ?? lane.incoming[0];
     if (previous) points.unshift(...previous.from.path.points, ...previous.path.points);
   }
   if (lane.path.length - v.s < 70) {
@@ -199,21 +243,64 @@ function insideJunction(v: SimVehicle, approaches: ApproachMap): Hold | null {
 }
 
 /**
+ * Sin sitio al otro lado no se entra en el cruce. Cuenta el hueco hasta el
+ * primer vehículo parado o el siguiente semáforo que no esté en verde, menos lo
+ * que ocuparán los que van por delante.
+ */
+function exitBlocked(
+  v: SimVehicle, crossing: SimVehicle["ahead"]["items"][number], close: SimVehicle[], leader: Neighbour | null, net: RoadNetwork, time: number,
+): { by?: string } | null {
+  const { ahead, model } = v;
+  let end = leader && leader.speed < 1 ? ahead.s + model.length / 2 + leader.gap : Infinity;
+  let blocker = leader && leader.speed < 1 ? leader.id : undefined;
+  const moving: { rear: number; length: number }[] = [];
+  for (const u of close) {
+    if (u === v) continue;
+    const item = ahead.items.find((i) => i.start >= crossing.start && (i.lane ? i.lane === u.lane : i.connector === u.connector));
+    if (!item) continue;
+    const rear = item.start + u.s - u.model.length / 2;
+    if (u.speed >= 1) moving.push({ rear, length: u.model.length + 2 });
+    else if (rear < end) {
+      end = rear;
+      blocker = u.id;
+    }
+  }
+  const next = ahead.items.find((i) => i.connector && i.start >= crossing.end && i.connector.from.edge.control.controllerId);
+  if (next && next.start < end) {
+    const { controllerId, phase } = next.connector!.from.edge.control;
+    if (signalAt(net.controllers.get(controllerId!)!.timing, phase!, time).state !== "green") {
+      end = next.start;
+      blocker = undefined;
+    }
+  }
+  if (end === Infinity || end <= crossing.start) return null;
+  const taken = moving.reduce((a, m) => a + (m.rear < end ? m.length : 0), 0);
+  return end - taken - crossing.end < model.length + 1.5 ? { by: blocker } : null;
+}
+
+/**
  * Último recurso, como la frenada automática de emergencia: proyecta a los dos
  * vehículos 2 s y, si van a tocarse, frena el que lleva al otro por delante.
  */
 function imminentContact(v: SimVehicle, vehicles: SimVehicle[], leaderId?: string): Hold | null {
   for (const u of vehicles) {
-    if (u === v || u.id === leaderId || dist(u.body, v.body) > 35 || !v.mayMeet(u)) continue;
+    if (u === v || u.id === leaderId) continue;
+    const apart = dist(u.body, v.body);
+    // En 2 s no recorren lo que los separa: no pueden tocarse.
+    const reach = 2 * (Math.max(v.speed, 1) + u.speed) + (v.model.length + u.model.length) / 2 + 6;
+    if (apart > 35 || apart > reach || !v.mayMeet(u)) continue;
     const bearing = (a: SimVehicle, b: SimVehicle) =>
       Math.abs(wrapAngle(Math.atan2(b.body.y - a.body.y, b.body.x - a.body.x) - a.body.heading));
     // Un vehículo parado no puede apartarse: un autobús que gira debe ver que lo rozaría.
+    // Si los dos están parados arranca uno, o se esperarían para siempre.
     const still = u.speed < 0.5;
     if (v.speed < 0.5 && !still) continue;
-    const [mine, theirs] = still ? [bearing(v, u), Math.PI] : [bearing(v, u), bearing(u, v)];
+    const [mine, theirs] = still && v.speed >= 0.5 ? [bearing(v, u), Math.PI] : [bearing(v, u), bearing(u, v)];
     if (mine > theirs + 1e-6 || (Math.abs(mine - theirs) <= 1e-6 && v.id < u.id)) continue;
+    // Al girar, el morro y la zaga de un vehículo largo barren más que su trayectoria.
+    const margin = still ? 0 : [v, u].some((x) => x.connector && x.model.length > 7) ? 0.6 : 0.15;
     for (let t = 0.4; t <= 2; t += 0.4) {
-      if (!overlaps(predictCorners(v, t, still ? 0 : 0.15, Math.max(v.speed, 1)), predictCorners(u, t, still ? 0 : 0.15))) continue;
+      if (!overlaps(predictCorners(v, t, margin, Math.max(v.speed, 1)), predictCorners(u, t, margin))) continue;
       return { distance: Math.max(0, v.speed * (t - 0.4) - 1), reason: "occupied", vehicleId: u.id };
     }
   }
@@ -227,7 +314,8 @@ export function perceive(
   const { ahead, body, model } = v;
   const speed = body.vx;
   const half = model.length / 2;
-  const leader = findLeader(v, vehicles);
+  const close = within(v, vehicles);
+  const leader = findLeader(v, close);
 
   const junction: Observation["junction"] = {
     distance: Infinity, control: "none", signal: null, signalRemaining: 0, turn: "straight",
@@ -270,12 +358,11 @@ export function perceive(
       else if (conflicts.hold && canStop) {
         reason = conflicts.hold.reason;
         vehicleId = conflicts.hold.vehicleId;
-      } else if (!edge.roundaboutId && c.conflicts.some((x) => !x.merge) && leader && leader.speed < 1) {
-        // Sin sitio al otro lado no se entra en el cruce.
-        const rear = ahead.s + half + leader.gap;
-        if (rear > item.start && rear - item.end < model.length + 1.5) {
+      } else if (!edge.roundaboutId && c.conflicts.some((x) => !x.merge)) {
+        const blocked = exitBlocked(v, item, close, leader, net, time);
+        if (blocked) {
           reason = "blocked-exit";
-          vehicleId = leader.id;
+          vehicleId = blocked.by;
         }
       }
     }
@@ -299,7 +386,7 @@ export function perceive(
     if (c.conflicts.some((x) => !x.merge)) previousLine = front;
   }
 
-  for (const extra of [insideJunction(v, approaches), imminentContact(v, vehicles, leader?.id)]) {
+  for (const extra of [insideJunction(v, approaches), imminentContact(v, close, leader?.id)]) {
     if (extra && (!hold || extra.distance < hold.distance)) hold = extra;
   }
 
@@ -307,8 +394,12 @@ export function perceive(
 
   const { shift, distance: shiftDistance } = v.routeShift();
   if (ahead.deadEnd) {
-    const end = ahead.items[ahead.items.length - 1].end - ahead.s - half - 1;
-    if (!hold || end < hold.distance) hold = { distance: Math.max(end, 0), reason: "lane-end" };
+    const last = ahead.items[ahead.items.length - 1];
+    const end = last.end - ahead.s - half - 1;
+    // Se espera el hueco con sitio por delante para poder girar hacia él, no sobre la línea.
+    const room = last.end - last.start > 2 * MERGE_ROOM ? MERGE_ROOM : 0;
+    const stop = end > room ? end - room : Math.max(end, 0);
+    if (!hold || stop < hold.distance) hold = { distance: stop, reason: "lane-end" };
   }
 
   const lane = v.lane ?? v.connector!.to;
@@ -322,12 +413,12 @@ export function perceive(
     laneIndex: lane.index, laneCount: lane.edge.lanes.length,
     lateralOffset: v.d, headingError: v.headingError,
     curvature: ahead.line.curvature(Math.min(ahead.s + 10, ahead.line.length), 6),
-    leader, left: sideLane(v, 1, vehicles), right: sideLane(v, -1, vehicles),
+    leader: letIn(v, close, leader), left: sideLane(v, 1, close), right: sideLane(v, -1, close),
     junction, hold,
     routeShift: shift, routeShiftDistance: shiftDistance,
     inRoundabout: !!ring,
     roundabout: roundaboutView(v, vehicles, net),
-    nearby: nearby(v, vehicles, own.heading),
+    nearby: nearby(v, close, own.heading),
     roadOffset: (lane.edge.lanes.length - 1 - lane.index) * lane.width - v.d,
   };
 }

@@ -14,7 +14,7 @@ import { isInfraction, type EventKind, type SimEvent } from "./metrics";
 import { TrafficMonitor } from "./monitor";
 import { horizonFor, mapApproaches, perceive } from "./perception";
 import { supervise } from "./supervisor";
-import { overlaps, SimVehicle } from "./vehicle";
+import { lanePlan, overlaps, SimVehicle } from "./vehicle";
 import { VulnerableTraffic } from "./vulnerable";
 import { wrapAngle } from "../geometry/vector";
 
@@ -31,10 +31,14 @@ const GRIDLOCK_TIME = 180;
 const MAX_QUEUE = 1000;
 const TRAFFIC_COLORS = ["#8a94a3", "#a3aab5", "#6f7a8a", "#b9b2a6", "#7d8c8a"];
 
+/** Segundos que se espera un hueco antes de seguir por donde lleve el carril: con el semáforo en rojo o abierto. */
+const PATIENCE = { closed: 8, open: 3 };
+
 interface Trip {
   spec: VehicleSpec;
   route: Edge[];
-  lane: number;
+  /** Carriles por los que puede entrar, por orden de preferencia. */
+  lanes: number[];
   speedFactor: number;
 }
 
@@ -160,6 +164,7 @@ export class World {
     this.vulnerable.refresh(this.vehicles);
     const approaches = mapApproaches(this.vehicles);
     const { speedFactor } = WEATHER[this.scenario.weather];
+    const byId = new Map(this.vehicles.map((v) => [v.id, v]));
     for (const v of this.vehicles) {
       if (v.crashedAt >= 0) continue;
       const o = perceive(v, this.vehicles, approaches, this.network, this.time, this.friction, speedFactor, this.vulnerable);
@@ -170,7 +175,7 @@ export class World {
       v.stuckFor = v.speed < 0.3 && !signal ? v.stuckFor + DECISION_DT : 0;
       if (o.leader && v.stuckFor > 0) {
         // Hacer cola detrás de alguien que sí espera por algo no es un bloqueo.
-        v.stuckFor = Math.min(v.stuckFor, (this.find(o.leader.id)?.stuckFor ?? 0) + DECISION_DT);
+        v.stuckFor = Math.min(v.stuckFor, (byId.get(o.leader.id)?.stuckFor ?? 0) + DECISION_DT);
       }
       if (v.speed < 0.3) {
         v.stoppedFor += DECISION_DT;
@@ -310,21 +315,28 @@ export class World {
     const last = v.ahead.items[v.ahead.items.length - 1];
     const lane = last.lane!;
     const tooShort = lane.path.length < 25 && last.end - v.ahead.s < 45;
-    if (v.stoppedFor < 4 && !tooShort) return;
+    const { signal } = v.observation!.junction;
+    if (v.stoppedFor < (signal === "red" ? PATIENCE.closed : PATIENCE.open) && !tooShort) return;
     const goal = v.route[v.route.length - 1];
     let best: Edge[] | null = null;
     for (const c of lane.outgoing) {
       const rest = c.to.edge === goal ? [goal] : findRoute(c.to.edge, goal);
       if (rest && (!best || rest.length < best.length)) best = rest;
     }
-    const onward = lane.outgoing[0]?.to.edge;
-    if (!best && onward) {
-      // El destino ya no es alcanzable: sale de la zona por donde pueda.
-      for (const exit of this.flowSources.exits) {
-        best = exit === onward ? [exit] : findRoute(onward, exit);
-        if (best) break;
+    const turnsBack = (route: Edge[]) => route.some((e, i) => i > 0 && isUturn(route[i - 1], e));
+    // El tráfico no da media vuelta donde acaba el mapa: sigue su camino fuera de la zona.
+    if (v.isTraffic && best && turnsBack(best)) best = null;
+    if (!best) {
+      let shortest = Infinity;
+      for (const { to: { edge: onward } } of lane.outgoing) {
+        for (const exit of this.flowSources.exits) {
+          const route = exit === onward ? [exit] : findRoute(onward, exit);
+          if (!route || turnsBack(route) || routeLength(route) >= shortest) continue;
+          shortest = routeLength(route);
+          best = route;
+        }
       }
-      best ??= [onward];
+      if (!best && lane.outgoing.length) best = [lane.outgoing[0].to.edge];
     }
     if (!best) return;
     v.setRoute([...v.route.slice(v.routeIndex, last.routeIndex + 1), ...best]);
@@ -355,6 +367,7 @@ export class World {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const [a, b] = [list[i], list[j]];
+        if (Math.abs(a.body.x - b.body.x) > 25 || Math.abs(a.body.y - b.body.y) > 25) continue;
         if (dist(a.body, b.body) > (a.model.length + b.model.length) / 2 + 1) continue;
         const key = `${a.id}|${b.id}`;
         if (!a.sharesRoadWith(b)) continue;
@@ -444,9 +457,11 @@ export class World {
       || !overlaps(v.corners(margin * 0.8), u.corners(0)));
   }
 
+  /** Se cuenta desde la llegada anterior: desde el instante de decisión se perderían décimas en cada viaje. */
   private scheduleArrival() {
     const { flow } = this.scenario.traffic;
-    this.nextArrival = flow > 0 ? this.time - Math.log(1 - this.random.next()) * (3600 / flow) : Infinity;
+    const last = Number.isFinite(this.nextArrival) ? this.nextArrival : this.time;
+    this.nextArrival = flow > 0 ? last - Math.log(1 - this.random.next()) * (3600 / flow) : Infinity;
   }
 
   private spawnTraffic() {
@@ -460,7 +475,7 @@ export class World {
     this.queue = this.queue.filter((trip) => {
       const entry = trip.route[0];
       if (blocked.has(entry) || this.vehicles.length >= this.scenario.traffic.maxVehicles) return true;
-      const entered = entry.lanes.some((_, k) => this.enter(trip, (trip.lane + k) % entry.lanes.length));
+      const entered = trip.lanes.some((lane) => this.enter(trip, lane));
       if (!entered) blocked.add(entry);
       return !entered;
     });
@@ -491,7 +506,7 @@ export class World {
       for (let attempt = 0; attempt < 6; attempt++) {
         const trip = this.planTrip(edges);
         if (!trip) break;
-        const v = this.createVehicle(trip.spec, trip.route, trip.lane, this.random.range(6, trip.route[0].length - 12), Infinity, true, trip.speedFactor);
+        const v = this.createVehicle(trip.spec, trip.route, trip.lanes[0], this.random.range(6, trip.route[0].length - 12), Infinity, true, trip.speedFactor);
         if (!this.hasRoom(v, 3)) continue;
         this.vehicles.push(v);
         this.monitor.enter(v, false);
@@ -521,13 +536,24 @@ export class World {
     return null;
   }
 
+  /** Quien llega ya viene por un carril que le sirve; entre los que le dan igual, al azar. */
+  private entryLanes(route: Edge[]): number[] {
+    const plan = lanePlan(route);
+    const [cost, through] = [plan.cost[0], plan.through[0]];
+    const start = Math.floor(this.random.next() * cost.length);
+    const lanes = cost.map((_, i) => (start + i) % cost.length);
+    const suits = (l: number) => Number.isFinite(through[l]);
+    // Si esos están llenos, por el más cercano a ellos.
+    return [...lanes.filter(suits), ...lanes.filter((l) => !suits(l)).sort((a, b) => cost[a] - cost[b])];
+  }
+
   private newTrip(route: Edge[]): Trip {
     const type = this.random.weighted<Exclude<VehicleTypeId, "bicycle">>(
       ["car", "van", "motorcycle", "truck", "bus"], (t) => ({ car: 78, van: 10, motorcycle: 6, truck: 3, bus: 3 })[t],
     );
     const n = ++this.spawned;
     return {
-      route, lane: Math.floor(this.random.next() * route[0].lanes.length), speedFactor: this.random.range(0.88, 1.02),
+      route, lanes: this.entryLanes(route), speedFactor: this.random.range(0.88, 1.02),
       spec: {
         id: `t${n}`, name: `Tráfico ${n}`, type, driver: this.scenario.traffic.driver || DEFAULT_DRIVER,
         color: TRAFFIC_COLORS[n % TRAFFIC_COLORS.length], supervised: this.scenario.traffic.supervised !== false,

@@ -99,7 +99,7 @@ export class VulnerableTraffic {
     const events: VulnerableEvent[] = [];
     for (const source of this.sources) {
       while (time >= source.next) {
-        source.next = this.arrival(time, source.flow);
+        source.next = this.arrival(source.next, source.flow);
         this.spawn(source.kind, source.paths[Math.floor(this.random.next() * source.paths.length)]);
       }
     }
@@ -204,6 +204,8 @@ export class VulnerableTraffic {
     if (!this.enabled) return hold;
     const { speed } = v;
     let best = hold;
+    const touching = this.users.find((user) => user.committed && inFront(user, v));
+    if (touching) return { distance: 0, reason: touching.kind };
     for (const { path, front, u } of crossingsAhead(v)) {
       if (front < 0) {
         // Con el morro ya en el paso, solo se para si hay alguien delante; si ya lo tapa, sale.
@@ -261,6 +263,15 @@ export class VulnerableTraffic {
 function arrival(user: VulnerableUser, u: number, v: SimVehicle) {
   const half = v.model.width / 2 + SIDE_CLEARANCE + BODY + (user.kind === "cyclist" ? 0.9 : 0);
   return { enter: Math.max(0, u - half - user.u) / user.desired, leave: (u + half - user.u) / user.desired };
+}
+
+/** Justo delante del morro, aunque se haya parado ahí. */
+function inFront({ position }: VulnerableUser, v: SimVehicle): boolean {
+  const [dx, dy] = [position.x - v.body.x, position.y - v.body.y];
+  if (Math.abs(dx) > 14 || Math.abs(dy) > 14) return false;
+  const [c, s] = [Math.cos(v.body.heading), Math.sin(v.body.heading)];
+  const ahead = dx * c + dy * s - v.model.length / 2;
+  return ahead > -0.3 && ahead < 1 + v.speed * 0.4 && Math.abs(dy * c - dx * s) < v.model.width / 2 + BODY + 0.3;
 }
 
 function* crossingsAhead(v: SimVehicle) {

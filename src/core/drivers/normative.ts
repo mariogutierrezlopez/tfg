@@ -7,6 +7,8 @@ export interface DrivingStyle {
   minGap: number;
   /** Multiplica la aceleración y la frenada cómodas del vehículo. */
   vigour: number;
+  /** Parte de la velocidad deseada a la que circula; 1 si no se indica. */
+  speed?: number;
 }
 
 export const STYLES = {
@@ -32,11 +34,11 @@ export class NormativeDriver implements Driver {
   constructor(private readonly style: DrivingStyle = STYLES.normal) {}
 
   decide({ observation: o, vehicle, desiredSpeed }: DriverContext): Action {
-    const { headway, minGap, vigour } = this.style;
+    const { headway, minGap, vigour, speed = 1 } = this.style;
     const params: IdmParams = {
       headway, minGap, accel: vehicle.comfortAccel * vigour, brake: vehicle.comfortBrake * vigour,
     };
-    const target = Math.min(desiredSpeed, o.recommendedSpeed);
+    const target = Math.min(desiredSpeed * speed, o.recommendedSpeed);
     // La velocidad aconsejada cuenta con la frenada cómoda: un estilo más suave no podría seguirla.
     let acceleration = idm(o.speed, target, { ...params, brake: Math.max(params.brake, vehicle.comfortBrake) });
     let reason = target < o.speedLimit * 0.8 && o.speed > target * 0.8 ? "Modera por la curva" : "Circulación libre";

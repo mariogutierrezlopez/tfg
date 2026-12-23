@@ -44,6 +44,24 @@ Va aparte del modelo de conducción y puede corregir cualquier orden. Así se pu
 
 **Las llegadas hacen cola.** Antes, un coche que no cabía al entrar se perdía, y la demanda real quedaba por debajo de la pedida sin avisar. Ahora espera fuera y se muestra cuántos hay.
 
+## Datos reales de Madrid
+
+**Qué se mide.** Intensidad de los sensores del Ayuntamiento (datos abiertos, CC BY 4.0) en los laborables de noviembre de 2026, de 8 a 9 h, en la zona de Goya. Los ficheros originales no están en el repositorio: `npm run madrid:download` los baja. Se guardan solo los resultados.
+
+**GEH y no solo porcentaje.** Fallar por 50 coches es grave en una calle de 100 y nada en una de 3000. GEH pondera las dos cosas: `√(2(s−o)²/(s+o))`. El objetivo habitual (DMRB, FHWA) es GEH < 5 en el 85 % de los sensores.
+
+**Demanda por rutas.** El Ayuntamiento publica cuántos coches pasan, no de dónde vienen. Se reparten viajes entre rutas razonables hasta que sus sumas cuadran con los aforos, corrigiendo lo menos posible el reparto inicial (máxima entropía, Van Zuylen y Willumsen, 1980). Alternativa descartada: ajustar entradas y giros a mano, que ni se repite ni se defiende.
+
+**Dos comprobaciones con datos reservados.** Uno de cada cuatro sensores y la mitad de los días no se usan para calibrar. Un buen ajuste en los sensores usados dice poco: hay muchas más rutas que sensores.
+
+**Semáforos: supuesto.** Los tiempos reales no se publican. Se calculan para esa demanda con el ciclo de Webster (1958), verdes proporcionales a la carga y desfases que acompañan al pelotón. La saturación (1500 veh/h por carril) se midió en el propio simulador.
+
+**Qué se ajusta del IDM.** Separación en tiempo, distancia parado y velocidad deseada. El IDM no tiene tiempo de reacción: supone que se reacciona al instante. Lo más cercano es la separación en tiempo `T`, que es la que decide cuántos coches caben por hora. La velocidad deseada apenas se puede deducir de estos sensores, porque los urbanos no publican velocidad. No se permite superar el límite.
+
+**Después, la demanda.** Si con el mejor IDM la simulación se queda corta en un sensor, se pide más tráfico en sus rutas, como mucho un 40 % más de lo medido. Pedir más ya no sería demanda, sino cola.
+
+**Ruido.** Con una ventana corta, el azar de las llegadas basta para suspender: la desviación del GEH es de unos 3,5 en 5 minutos y de 1 en una hora. Por eso el resultado final suma una hora entre tres semillas distintas de las usadas para ajustar.
+
 ## Configuración
 
 No hay claves: OpenStreetMap, Overpass, Photon y OpenFreeMap son públicos. Las URL se pueden cambiar con variables `VITE_*` (ver `.env.example`). Esas variables acaban en el navegador, así que nunca deben contener secretos.
