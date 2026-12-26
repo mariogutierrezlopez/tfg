@@ -96,7 +96,9 @@ Se omiten carga y descarga, reservas y carteles, que no regulan la circulación.
 
 **Medido otra vez, sin reajustar.** Al corregir los carriles se repitió la medida con la demanda, los semáforos y el conductor que ya había (`npm run madrid:calibrate -- evaluar`). En punta, los sensores de calibración pasaron del 81 % al 90 % y los reservados, del 29 % al 14 %; en valle, estos bajaron del 57 % al 43 %. Con 7 sensores reservados, cada uno son 14 puntos.
 
-**Pendiente: choques.** Entre las 18 simulaciones de la calibración, los choques pasaron de 10 a 17 tras cambiar las reglas de carril. Son pocos para distinguirlo del azar, y falta comparar las dos versiones con las mismas semillas.
+**¿Chocan más con las nuevas reglas de carril?** En las 18 simulaciones de la calibración, los choques pasaron de 10 a 17, así que se compararon las dos versiones en hora punta con las mismas 8 semillas (cuatro de 900 s y cuatro de 1600 s). Salen 6 con la antigua y 7 con la nueva, con la última simulación detenida poco antes de acabar. No se aprecia diferencia, aunque son pocos casos. En la versión nueva, ninguno fue durante un cambio de carril.
+
+La mayoría se repite en tres cruces. En los dos reproducidos paso a paso, una furgoneta se abre en un giro muy cerrado, a unos 10 km/h, e invade el carril de al lado: el supervisor supone que cada uno sigue su trayectoria. La forma de esos giros es la misma en las dos versiones. Para corregirlo habría que calcular el espacio que barre cada vehículo al girar, y eso obligaría a repetir todas las medidas.
 
 ## Agente de aprendizaje por refuerzo
 

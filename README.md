@@ -1,21 +1,29 @@
 # Simulador de conducción autónoma
 
-Simulador de tráfico en el navegador para probar y comparar modelos de conducción en calles reales. Trabajo de Fin de Grado, ampliado con datos de tráfico de Madrid y un agente de aprendizaje por refuerzo.
+**Un simulador de tráfico que funciona en el navegador, sobre calles reales de Madrid o de cualquier otra ciudad.** Sirve para probar modelos de conducción autónoma, compararlos con métricas y ver qué percibe cada coche. Es mi Trabajo de Fin de Grado, ampliado después con datos abiertos de tráfico, un agente de aprendizaje por refuerzo y una vista 3D con sensores.
+
+[Pruébalo](#empezar) · [Vista 3D y sensores](#vista-3d-y-sensores) · [Arquitectura](#cómo-está-hecho) · [Calibración](#calibración-con-datos-de-madrid) · [Resultados](#comparación-de-modelos) · [Límites](#límites-conocidos)
 
 <p align="center">
   <img src="docs/img/demo.gif" alt="Hora punta en el cruce de Goya con Alcalá" width="800"><br>
   <sub>Hora punta en Goya con Alcalá, con la demanda ajustada a los aforos de Madrid. A 2,5 veces la velocidad real. Mapa © OpenStreetMap, © OpenMapTiles.</sub>
 </p>
 
-- **Calles reales** de OpenStreetMap con carriles, semáforos, stops, cedas, glorietas, peatones y ciclistas.
-- **Flechas en cada carril y señales verticales**: en Goya y Cuzco, las reales del inventario del Ayuntamiento de Madrid.
-- **Calibrado con aforos del Ayuntamiento de Madrid**: en hora valle, el 100 % de los 21 sensores de calibración cumple GEH < 5; en hora punta, el 90 %. En los 7 reservados baja al 43 % y al 14 %.
-- **Agente entrenado con PPO** que conduce en el navegador con ONNX: conduce con más suavidad que el IDM, pero no lo supera, y necesita el supervisor. Se publican también sus fallos.
-- **Comparación por lotes** con varias semillas, media, desviación y exportación a CSV y JSON.
-- **Vista 3D y sensores virtuales**: cámara, segmentación, profundidad, cajas y lidar, con exportación de datos etiquetados.
-- **Reproducible**: la misma semilla da la misma simulación, en 2D, en 3D o sin interfaz, sin importar los FPS.
+## En breve
 
-No necesita claves ni cuentas.
+- **Calles reales.** Carriles, prioridades y semáforos salen de OpenStreetMap; las señales de Goya y Cuzco, del inventario del Ayuntamiento de Madrid. Hay coches, motos, autobuses, bicis y peatones.
+- **Contrastado con datos reales.** En los 21 sensores usados para calibrar, el objetivo (GEH < 5) se cumple en el 100 % en hora valle y en el 90 % en hora punta. En los 7 reservados baja al 43 % y al 14 %, y [explico por qué](#calibración-con-datos-de-madrid).
+- **Un agente propio.** Una red entrenada con PPO conduce en el navegador con ONNX. Frena con más suavidad que el modelo clásico, pero no lo supera y necesita un supervisor de seguridad.
+- **Sensores virtuales.** Cámara, segmentación, profundidad, cajas y lidar, con exportación de datos etiquetados para visión artificial.
+- **Reproducible.** La misma semilla da la misma simulación en 2D, en 3D y sin interfaz. Lo vigilan más de 240 pruebas automáticas.
+
+| Área | Tecnologías |
+|---|---|
+| Interfaz y mapas | React 19, TypeScript, Zustand, MapLibre GL, three.js, Vite |
+| Simulación | Núcleo propio en TypeScript, sin dependencias del navegador; Web Workers para los lotes |
+| Aprendizaje automático | Python, Gymnasium, Stable-Baselines3 (PPO), highway-env, ONNX Runtime Web |
+| Datos | OpenStreetMap, aforos y señales de Madrid, Catastro |
+| Calidad | Vitest, pytest, ESLint |
 
 <table>
   <tr>
@@ -32,6 +40,41 @@ No necesita claves ni cuentas.
   <img src="docs/img/carriles-senales.jpg" alt="Cruce de Goya con Velázquez: flechas en los carriles y señales verticales" width="800"><br>
   <sub>Goya con Velázquez. Las flechas indican lo que permite cada carril y las señales están donde dice el inventario municipal.</sub>
 </p>
+
+## Empezar
+
+Requiere Node.js 22 o superior.
+
+```bash
+git clone https://github.com/mariogutierrezlopez/tfg.git
+cd tfg
+npm install
+npm run dev
+```
+
+Abre http://localhost:5173, elige un escenario y pulsa reproducir. No necesita claves ni cuentas. La tecla **V** pasa a 3D.
+
+<details>
+<summary>Todas las órdenes</summary>
+
+| Orden | Para qué |
+|---|---|
+| `npm test` | Pruebas del núcleo |
+| `npm run lint` | Revisión de estilo |
+| `npm run build` | Versión de producción en `dist/` |
+| `npm run build:headless` | Núcleo sin interfaz, para Python |
+| `npm run scenario:fetch -- nombre sur,oeste,norte,este` | Descarga una zona a `public/networks/` |
+| `npm run surroundings:fetch` | Descarga edificios del Catastro y árboles de las zonas de la galería |
+| `npm run signs:fetch -- goya` | Añade a una red de Madrid las señales del inventario municipal |
+| `npm run sensors -- goya --vehicle v1` | Graba lidar, cajas y poses sin abrir el navegador |
+| `npm run compare` | Repite la comparación de modelos (unos 4 minutos) |
+| `npm run madrid:download` | Descarga los aforos de Madrid a `data/` |
+| `python scripts/graficas.py` | Dibuja las gráficas de este documento |
+| `npm run madrid:calibrate` | Repite la calibración (alrededor de una hora) |
+
+</details>
+
+Las variables de `.env.example` son opcionales: sirven para usar servidores propios.
 
 ## Vista 3D y sensores
 
@@ -78,32 +121,6 @@ python python/examples/ver_sensores.py sensores-goya-v1.zip --fotograma 0
 El lidar y las cajas no necesitan navegador. Se graban con `npm run sensors` y se leen paso a paso desde Python con `env.unwrapped.sensors()`.
 
 **Para qué sirven estas imágenes, y para qué no.** No son fotorrealistas: colores planos, sin texturas ni reflejos. Van bien para prototipos, para probar un sistema de percepción de principio a fin y para aleatorización de dominio. Un modelo entrenado solo con ellas no funcionará con fotos reales: harían falta técnicas de adaptación de dominio o un motor fotorrealista como [CARLA](https://carla.org).
-
-## Empezar
-
-Requiere Node.js 22 o superior.
-
-```bash
-npm install
-npm run dev
-```
-
-| Orden | Para qué |
-|---|---|
-| `npm test` | Pruebas del núcleo |
-| `npm run lint` | Revisión de estilo |
-| `npm run build` | Versión de producción en `dist/` |
-| `npm run build:headless` | Núcleo sin interfaz, para Python |
-| `npm run scenario:fetch -- nombre sur,oeste,norte,este` | Descarga una zona a `public/networks/` |
-| `npm run surroundings:fetch` | Descarga edificios del Catastro y árboles de las zonas de la galería |
-| `npm run signs:fetch -- goya` | Añade a una red de Madrid las señales del inventario municipal |
-| `npm run sensors -- goya --vehicle v1` | Graba lidar, cajas y poses sin abrir el navegador |
-| `npm run compare` | Repite la comparación de modelos (unos 4 minutos) |
-| `npm run madrid:download` | Descarga los aforos de Madrid a `data/` |
-| `python scripts/graficas.py` | Dibuja las gráficas de este documento |
-| `npm run madrid:calibrate` | Repite la calibración (alrededor de una hora) |
-
-Las variables de `.env.example` son opcionales: sirven para usar servidores propios.
 
 ## Cómo está hecho
 
@@ -335,6 +352,7 @@ Es una web estática: Vercel detecta Vite y no hay que configurar nada más. El 
 - El carril bus no está reservado: circulan todos por él, y sus señales no se muestran.
 - El inventario de señales no dice hacia dónde mira cada una: se deduce. Fuera de Madrid se deducen también las señales.
 - La calibración no alcanza el objetivo en los sensores reservados. En punta, además, las colas crecen: al acabar esperan fuera unos 300 vehículos.
+- En hora punta hay algún choque a baja velocidad, incluso con supervisor: alrededor de uno por cada 20 minutos simulados con cientos de coches. Los vehículos largos se abren en los giros muy cerrados.
 - Con tráfico muy denso puede haber bloqueos. Se deshacen retirando un vehículo, y las métricas lo cuentan.
 - La misma semilla se repite exactamente en el mismo navegador; entre navegadores distintos puede variar el último decimal.
 - La vista 3D es plana: todo está a la altura cero, también los túneles y los pasos elevados. La anchura de las aceras es un supuesto.
